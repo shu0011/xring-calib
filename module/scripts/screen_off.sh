@@ -69,6 +69,8 @@ exit_() {
     write_node "$CPU8_CTL/enable" 1
     write_node "$CPU8_CTL/max_cpus" "$_x"
   fi
+  # 显式拉回在线：只恢复 max_cpus 时 core_ctl 不会点亮已下线的核
+  x925_sync_online "$_x"
   sh "$MODDIR/scripts/affinity.sh" apply "$t" >/dev/null 2>&1
   sh "$MODDIR/scripts/boost.sh" apply "$t" >/dev/null 2>&1
   rm -f "$DATA/screen_off.active" 2>/dev/null
