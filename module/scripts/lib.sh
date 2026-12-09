@@ -1,0 +1,270 @@
+#!/system/bin/sh
+# 公共库：路径、日志、备份、写入去重、还原
+# 被 apply.sh / ctl.sh / service.sh source
+
+MODDIR=${MODDIR:-/data/adb/modules/xring-calib}
+DATA=/data/adb/xring-calib
+BACKUP="$DATA/backup"
+LOG="$DATA/calib.log"
+LOCKD="$DATA/.lock"
+
+CPUFREQ=/sys/devices/system/cpu/cpufreq
+CPU8_CTL=/sys/devices/system/cpu/cpu8/core_ctl
+GPU=/sys/devices/platform/gpufreq/devfreq/gpufreq
+DDR=/sys/class/devfreq/ddr_devfreq
+BAT=/sys/class/power_supply/battery/current_now
+SCREEN_STATE=/sys/devices/virtual/thermal/thermal_message/screen_state
+XRES4=$CPUFREQ/policy4/xres
+
+mkdir -p "$DATA" "$BACKUP" 2>/dev/null
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
+
+log_rotate() {
+  [ -f "$LOG" ] || return 0
+  sz=$(wc -c < "$LOG" 2>/dev/null | tr -d ' ')
+  [ "${sz:-0}" -gt 131072 ] && mv -f "$LOG" "$LOG.1" 2>/dev/null
+}
+
+# ---- 互斥锁：WebUI 与守护进程同时写时串行化 ----
+lock() {
+  i=0
+  while ! mkdir "$LOCKD" 2>/dev/null; do
+    i=$((i+1))
+    [ $i -gt 20 ] && { rm -rf "$LOCKD"; continue; }
+    sleep 0.1
+  done
+}
+unlock() { rm -rf "$LOCKD" 2>/dev/null; }
+
+# ---- 亮锁屏判据 ----
+# thermal_message/screen_state 在本机不可靠（实测解锁时报 0 -> 会误判锁屏）。
+# 一律以锁屏状态为准；解锁由 logcat 事件触发恢复，不依赖熄屏。
+screen_is_locked() {
+  dumpsys window policy 2>/dev/null | grep -q "showing=true"
+}
+
+# 只以锁屏为准：锁屏=未使用（低功耗档），解锁由事件触发恢复
+screen_is_on() { screen_is_locked && return 1; return 0; }
+
+# ---- 设备特征检查：不是玄戒 O1 就只读 ----
+is_target_device() {
+  [ -e "$CPUFREQ/policy0/xres" ] || return 1
+  [ -e "$CPUFREQ/policy2/xres" ] || return 1
+  [ -e "$CPUFREQ/policy4/xres" ] || return 1
+  [ -e "$CPU8_CTL/max_cpus" ] || return 1
+  return 0
+}
+
+# ---- 冲突检测：已有其他调度模块则不写 ----
+has_conflict() {
+  for m in uperf omnisched xring_sched encore stellar_tweaks kernelsu-tuner perfmtk azenith; do
+    [ -d "/data/adb/modules/$m" ] && { echo "$m"; return 0; }
+  done
+  return 1
+}
+
+# ---- 备份原值（幂等）----
+backup_once() {
+  f="$BACKUP/original.env"
+  [ -f "$f" ] && return 0
+  : > "$f"
+  echo "P4_SCALING_MAX=$(cat $CPUFREQ/policy4/scaling_max_freq 2>/dev/null)" >> "$f"
+  echo "P4_PL_MAX=$(cat $CPUFREQ/policy4/xres/pl_max_freq 2>/dev/null)" >> "$f"
+  echo "CPU8_MAX_CPUS=$(cat $CPU8_CTL/max_cpus 2>/dev/null)" >> "$f"
+  echo "CPU8_ENABLE=$(cat $CPU8_CTL/enable 2>/dev/null)" >> "$f"
+  echo "P8_PL_MAX=$(cat $CPUFREQ/policy8/xres/pl_max_freq 2>/dev/null)" >> "$f"
+  echo "GPU_MAX=$(cat $GPU/max_freq 2>/dev/null)" >> "$f"
+  echo "GPU_MIN=$(cat $GPU/min_freq 2>/dev/null)" >> "$f"
+  echo "GPU_GOV=$(cat $GPU/governor 2>/dev/null)" >> "$f"
+  echo "GPU_BOOST=$(cat $GPU/boost_enable 2>/dev/null)" >> "$f"
+  echo "GPU_POLLING=$(cat $GPU/polling_interval 2>/dev/null)" >> "$f"
+  echo "GPU_PROF_LIMIT=$(cat /sys/devices/virtual/xr_thermal/bcl/gpu_prof_limit 2>/dev/null)" >> "$f"
+  _tz=$(gpu_tz 2>/dev/null)
+  if [ -n "$_tz" ]; then
+    echo "GPU_TRIP_ORIG=$(cat "$_tz/trip_point_0_temp" 2>/dev/null)" >> "$f"
+    echo "GPU_TRIP1_ORIG=$(cat "$_tz/trip_point_1_temp" 2>/dev/null)" >> "$f"
+  fi
+  _sz=$(soc_tz 2>/dev/null)
+  if [ -n "$_sz" ]; then
+    echo "SOC_TRIP_ORIG=$(cat "$_sz/trip_point_0_temp" 2>/dev/null)" >> "$f"
+    echo "SOC_TRIP1_ORIG=$(cat "$_sz/trip_point_1_temp" 2>/dev/null)" >> "$f"
+  fi
+  echo "GPU_DEV_LIMIT=$(cat /sys/class/thermal/thermal_message/devfreq_gpu_limit 2>/dev/null)" >> "$f"
+  echo "DDR_GOV=$(cat $DDR/governor 2>/dev/null)" >> "$f"
+  echo "DDR_MIN=$(cat $DDR/min_freq 2>/dev/null)" >> "$f"
+  echo "DDR_MAX=$(cat $DDR/max_freq 2>/dev/null)" >> "$f"
+  echo "P4_BOOST_RTG=$(cat $XRES4/rtg_boost_freq 2>/dev/null)" >> "$f"
+  echo "P4_BOOST_IRQ=$(cat $XRES4/irq_boost_freq 2>/dev/null)" >> "$f"
+  echo "P4_BOOST_ED=$(cat $XRES4/ed_boost_freq 2>/dev/null)" >> "$f"
+  echo "P4_BOOST_IOWAIT=$(cat $XRES4/iowait_upper_limit 2>/dev/null)" >> "$f"
+  echo "P4_BOOST_PULSE=$(cat $XRES4/boostpulse_duration 2>/dev/null)" >> "$f"
+  echo "CPUSET_BG=$(cat /dev/cpuset/background/cpus 2>/dev/null)" >> "$f"
+  echo "CPUSET_SYS_BG=$(cat /dev/cpuset/system-background/cpus 2>/dev/null)" >> "$f"
+  echo "CPUSET_RESTRICTED=$(cat /dev/cpuset/restricted/cpus 2>/dev/null)" >> "$f"
+  echo "CPUSET_FOREGROUND=$(cat /dev/cpuset/foreground/cpus 2>/dev/null)" >> "$f"
+  echo "CPUSET_TOP_APP=$(cat /dev/cpuset/top-app/cpus 2>/dev/null)" >> "$f"
+  echo "UCLAMP_BG_MAX=$(cat /dev/cpuctl/background/cpu.uclamp.max 2>/dev/null)" >> "$f"
+  echo "UCLAMP_FG_MAX=$(cat /dev/cpuctl/foreground/cpu.uclamp.max 2>/dev/null)" >> "$f"
+  echo "UCLAMP_TOUCH_MIN=$(cat /dev/cpuctl/touch/cpu.uclamp.min 2>/dev/null)" >> "$f"
+  log "备份原值 -> $f"
+}
+
+bak_get() {
+  [ -f "$BACKUP/original.env" ] || return 1
+  sed -n "s/^$1=//p" "$BACKUP/original.env" | head -1
+}
+
+# ---- 写节点：存在性检查 + 去重 + 记录 ----
+# write_node <path> <value>
+write_node() {
+  p=$1; v=$2
+  [ -e "$p" ] || { log "跳过(不存在) $p"; return 1; }
+  cur=$(cat "$p" 2>/dev/null)
+  [ "$cur" = "$v" ] && { return 0; }
+  chmod 0664 "$p" 2>/dev/null
+  if echo "$v" > "$p" 2>/dev/null; then
+    log "写 $p: $cur -> $v"
+    return 0
+  else
+    log "写失败 $p <- $v"
+    return 1
+  fi
+}
+
+# ---- 两道天花板裁决：目标不得超过官方上限，但可抬回官方值 ----
+# cap_target <policy> <目标频率>
+cap_target() {
+  pol=$1; want=$2
+  [ "$want" = "0" ] && { echo 0; return; }
+  smax=$(cat $CPUFREQ/policy$pol/scaling_max_freq 2>/dev/null)
+  plmax=$(cat $CPUFREQ/policy$pol/xres/pl_max_freq 2>/dev/null)
+  phys=$(cat $CPUFREQ/policy$pol/cpuinfo_max_freq 2>/dev/null)
+  ourlast=$(cat "$DATA/p4_cap_written" 2>/dev/null)
+
+  # 硬顶 = 物理上限与官方功耗墙的较小者
+  top=$phys
+  [ -n "$plmax" ] && [ "$plmax" -lt "$top" ] 2>/dev/null && top=$plmax
+
+  # 只有当 scaling_max 低于硬顶、且不是本模块自己写的，才认定官方在动态压制
+  if [ -n "$smax" ] && [ "$smax" -lt "$top" ] 2>/dev/null && [ "$smax" != "$ourlast" ]; then
+    top=$smax
+    log "检测到官方压制 scaling_max=$smax，按此执行"
+  fi
+
+  if [ "$want" -gt "$top" ] 2>/dev/null; then
+    echo "注意：目标 $want 超过官方硬顶 $top（pl_max=$plmax），已按 $top 执行" >&2
+    echo "$top"
+  else
+    echo "$want"
+  fi
+}
+
+# ---- GPU 热点温区（按 type 查找，别写死 zone 号）----
+tz_by_type() {
+  for z in /sys/class/thermal/thermal_zone*; do
+    [ "$(cat "$z/type" 2>/dev/null)" = "$1" ] && { echo "$z"; return 0; }
+  done
+  return 1
+}
+gpu_tz() { tz_by_type gpu-ss-max; }
+soc_tz() { tz_by_type soc-thermal; }
+
+# ---- 备份迁移：给旧备份补齐新增节点（须在开机时、任何写入之前调用）----
+bak_add() {
+  key=$1; path=$2
+  grep -q "^$key=" "$f" 2>/dev/null && return 0
+  v=$(cat "$path" 2>/dev/null)
+  [ -n "$v" ] && echo "$key=$v" >> "$f"
+}
+
+backup_migrate() {
+  f="$BACKUP/original.env"
+  [ -f "$f" ] || return 0
+  bak_add CPUSET_BG         /dev/cpuset/background/cpus
+  bak_add CPUSET_SYS_BG     /dev/cpuset/system-background/cpus
+  bak_add CPUSET_RESTRICTED /dev/cpuset/restricted/cpus
+  bak_add CPUSET_FOREGROUND /dev/cpuset/foreground/cpus
+  bak_add CPUSET_TOP_APP    /dev/cpuset/top-app/cpus
+  bak_add UCLAMP_BG_MAX     /dev/cpuctl/background/cpu.uclamp.max
+  bak_add UCLAMP_FG_MAX     /dev/cpuctl/foreground/cpu.uclamp.max
+  bak_add UCLAMP_TOUCH_MIN  /dev/cpuctl/touch/cpu.uclamp.min
+  bak_add P4_BOOST_RTG      "$XRES4/rtg_boost_freq"
+  bak_add P4_BOOST_IRQ      "$XRES4/irq_boost_freq"
+  bak_add P4_BOOST_ED       "$XRES4/ed_boost_freq"
+  bak_add P4_BOOST_IOWAIT   "$XRES4/iowait_upper_limit"
+  bak_add P4_BOOST_PULSE    "$XRES4/boostpulse_duration"
+  if ! grep -q "^GPU_MIN=" "$f" 2>/dev/null; then
+    v=$(cat "$GPU/min_freq" 2>/dev/null)
+    [ -n "$v" ] && echo "GPU_MIN=$v" >> "$f"
+  fi
+  if ! grep -q "^GPU_PROF_LIMIT=" "$f" 2>/dev/null; then
+    v=$(cat /sys/devices/virtual/xr_thermal/bcl/gpu_prof_limit 2>/dev/null)
+    [ -n "$v" ] && echo "GPU_PROF_LIMIT=$v" >> "$f"
+  fi
+  if ! grep -q "^GPU_DEV_LIMIT=" "$f" 2>/dev/null; then
+    v=$(cat /sys/class/thermal/thermal_message/devfreq_gpu_limit 2>/dev/null)
+    [ -n "$v" ] && echo "GPU_DEV_LIMIT=$v" >> "$f"
+  fi
+  _tz=$(gpu_tz 2>/dev/null)
+  if [ -n "$_tz" ]; then
+    grep -q "^GPU_TRIP_ORIG="  "$f" 2>/dev/null || { v=$(cat "$_tz/trip_point_0_temp" 2>/dev/null); [ -n "$v" ] && echo "GPU_TRIP_ORIG=$v" >> "$f"; }
+    grep -q "^GPU_TRIP1_ORIG=" "$f" 2>/dev/null || { v=$(cat "$_tz/trip_point_1_temp" 2>/dev/null); [ -n "$v" ] && echo "GPU_TRIP1_ORIG=$v" >> "$f"; }
+  fi
+  _sz=$(soc_tz 2>/dev/null)
+  if [ -n "$_sz" ]; then
+    grep -q "^SOC_TRIP_ORIG="  "$f" 2>/dev/null || { v=$(cat "$_sz/trip_point_0_temp" 2>/dev/null); [ -n "$v" ] && echo "SOC_TRIP_ORIG=$v" >> "$f"; }
+    grep -q "^SOC_TRIP1_ORIG=" "$f" 2>/dev/null || { v=$(cat "$_sz/trip_point_1_temp" 2>/dev/null); [ -n "$v" ] && echo "SOC_TRIP1_ORIG=$v" >> "$f"; }
+  fi
+}
+
+# ---- 读配置 ----
+load_config() {
+  . "$MODDIR/config.conf" 2>/dev/null
+  PROFILE=${PROFILE:-auto}
+}
+
+# ---- DDR 锁频 / 解锁 ----
+# lock_ddr <频率Hz>   0 表示解锁回官方
+lock_ddr() {
+  want=$1
+  [ -e "$DDR/governor" ] || return 1
+  if [ -z "$want" ] || [ "$want" = "0" ]; then
+    g=$(bak_get DDR_GOV); mn=$(bak_get DDR_MIN); mx=$(bak_get DDR_MAX)
+    [ -n "$mx" ] && [ -e "$DDR/max_freq" ] && write_node "$DDR/max_freq" "$mx"
+    [ -n "$mn" ] && [ -e "$DDR/min_freq" ] && write_node "$DDR/min_freq" "$mn"
+    [ -n "$g" ]  && [ -e "$DDR/governor" ] && write_node "$DDR/governor" "$g"
+    return 0
+  fi
+  curg=$(cat "$DDR/governor" 2>/dev/null)
+  [ "$curg" = "userspace" ] || write_node "$DDR/governor" "userspace"
+  write_node "$DDR/min_freq" "$want"
+  write_node "$DDR/max_freq" "$want"
+  sleep 0.3
+  actual=$(cat "$DDR/cur_freq" 2>/dev/null)
+  if [ "$actual" != "$want" ]; then
+    log "DDR 锁频未达预期：请求 $want 实际 $actual"
+    echo "DDR 限制：请求 $want 实际 $actual"
+  fi
+}
+
+# ---- GPU 上限：写入后回读，检测温控钳制 ----
+# set_gpu_max <Hz>  0 表示不动
+set_gpu_max() {
+  want=$1
+  [ -e "$GPU/max_freq" ] || return 1
+  if [ -z "$want" ] || [ "$want" = "0" ]; then
+    v=$(bak_get GPU_MAX)
+    [ -n "$v" ] && write_node "$GPU/max_freq" "$v"
+    mn=$(bak_get GPU_MIN)
+    [ -n "$mn" ] || mn=52225000
+    write_node "$GPU/min_freq" "$mn"
+    return 0
+  fi
+  # 恒定频率：min=max 让 devfreq 固定在该点（本机只有 dynamic governor）
+  write_node "$GPU/min_freq" "$want"
+  write_node "$GPU/max_freq" "$want"
+  sleep 0.2
+  cur=$(cat "$GPU/cur_freq" 2>/dev/null)
+  log "GPU 锁定频率：${want}Hz 实际 ${cur}Hz"
+}
