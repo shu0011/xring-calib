@@ -1,0 +1,7 @@
+id=xring-calib
+name=玄戒 O1 调度调整
+version=1.0
+versionCode=1
+author=酷安@书书
+description=基于sysfs的玄戒O1调度模块
+updateJson=https://github.com/shu0011/xring-calib/releases/latest/download/update.json
