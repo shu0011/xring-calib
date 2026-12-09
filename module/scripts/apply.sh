@@ -35,6 +35,9 @@ if [ "${REJECT_ON_CONFLICT:-1}" = "1" ]; then
 fi
 
 lock
+# 加锁后再读一次配置：避免"先读旧配置、拿到锁后用过期值覆盖新设置"的竞态
+load_config
+[ -n "$1" ] || TARGET=$PROFILE
 
 # ============ 日常 / 游戏 ============
 if [ "$TARGET" = "daily" ]; then
