@@ -303,7 +303,7 @@ async function refresh(){
     return;
   }
   const s=parseKV(r.out);
-  const sceneName={game:'游戏',daily:'日常',idle:'待机',unknown:'未知'}[s.scene]||s.scene||'—';
+  const sceneName=(s.mode==='off')?'官方':({game:'游戏',daily:'日常',idle:'待机',unknown:'未知'}[s.scene]||s.scene||'—');
   $('s-scene').textContent=sceneName+((s.scene==='game'&&s.scene_pkg)?' · '+s.scene_pkg:'');
   var scr=(s.screen==='0')?'锁屏':((s.screen==='1')?'已解锁':'—');
   var bt=s.boost_rtg?(' · 抬频 '+(Number(s.boost_rtg)/1000000).toFixed(2)+' GHz'):'';
@@ -317,6 +317,7 @@ async function refresh(){
   $('s-gpuprof').textContent=(s.gpu_prof_limit||'—')+' MHz · 降频阈'+((s.gpu_trip?Math.round(s.gpu_trip/1000):'—')+'℃');
   $('s-thermal').textContent={off:'原厂',safe:'保守',aggr:'激进'}[s.cfg_thermal]||'—';
   live.textContent='已连接'; live.className='badge ok';
+  if(s.mode==='off'){ live.textContent='已还原 · 暂停'; live.className='badge warn'; }
   if(s.conflict&&s.conflict!=='none'){ live.textContent='冲突:'+s.conflict; live.className='badge warn'; }
   document.querySelectorAll('.seg button').forEach(function(b){ b.classList.toggle('on',b.dataset.p===(s.mode||'auto')); });
   if(s.cfg_gpu_max!==undefined) $('sel-gpu').value=s.cfg_gpu_max;
@@ -326,15 +327,20 @@ async function refresh(){
 }
 
 async function setProfile(p){
-  const btn=document.querySelector('.seg button[data-p="'+p+'"]');
-  if(btn) btn.disabled=true;
+  // 立即反馈：先高亮所选档位，避免"点了没反应"的错觉；结果回来后再校正
+  document.querySelectorAll('.seg button').forEach(function(b){
+    b.classList.toggle('on', b.dataset.p===p);
+    b.disabled=true;
+  });
+  const live=$('live'); const oldTxt=live.textContent, oldCls=live.className;
+  live.textContent='切换中…'; live.className='badge warn';
   try{
     const r=await exec('sh '+DIR+'/scripts/ctl.sh set '+p);
-    if(r.errno===0) toast('已切换到「'+({auto:'自动',daily:'日常',game:'游戏'}[p])+'」');
-    else toast(msgOf(r)||'切换失败',true);
+    if(r.errno===0) toast('已切换到「'+({auto:'自动',daily:'日常',game:'游戏',off:'已还原'}[p]||p)+'」');
+    else { toast(msgOf(r)||'切换失败',true); live.textContent=oldTxt; live.className=oldCls; }
     await refresh();
-  }catch(e){ toast('异常:'+e,true); }
-  finally{ if(btn) btn.disabled=false; }
+  }catch(e){ toast('异常:'+e,true); live.textContent=oldTxt; live.className=oldCls; }
+  finally{ document.querySelectorAll('.seg button').forEach(function(b){ b.disabled=false; }); }
 }
 
 async function saveGpuDdr(){
