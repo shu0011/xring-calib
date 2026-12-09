@@ -101,6 +101,8 @@ start_listener() {
         [ -f "$DATA/stop" ] && exit 0
         case "$line" in
           *"sendGameStatusBroadcastToAndroid, gameStatus: 1"*)
+            load_config
+            [ "${PROFILE}" = "off" ] && { log "已暂停（off），忽略进入游戏事件"; continue; }
             echo game > "$DATA/scene" 2>/dev/null
             pkg=$(read_fg_pkg)
             if [ -n "$pkg" ]; then
@@ -112,28 +114,14 @@ start_listener() {
             settle
             ;;
           *"sendGameStatusBroadcastToAndroid, gameStatus: 2"*)
-            # 退出确认：游戏失焦（小窗/通知/切出）也会发 2。
-            # 缓冲后复查游戏是否还在最近任务栈：在则保持游戏档，不在则回落日常。
-            keep=$(cat "$DATA/foreground" 2>/dev/null)
-            delay=${SCENE_EXIT_DELAY:-8}
-            case "$delay" in ''|*[!0-9]*) delay=8 ;; esac
-            sleep "$delay"
-            alive=no
-            if [ -n "$keep" ]; then
-              if dumpsys activity recents 2>/dev/null | grep -qF "$keep"; then
-                alive=yes
-              elif [ "$(read_fg_pkg)" = "$keep" ]; then
-                alive=yes
-              fi
-            fi
-            if [ "$alive" = "yes" ]; then
-              log "退出事件，但 $keep 仍在任务栈（小窗/失焦），保持游戏档"
-            else
-              echo daily > "$DATA/scene" 2>/dev/null
-              : > "$DATA/foreground" 2>/dev/null
-              log "事件: 退出游戏（栈内已无 $keep）"
-              settle
-            fi
+            load_config
+            [ "${PROFILE}" = "off" ] && { log "已暂停（off），忽略退出游戏事件"; continue; }
+            # 游戏档由系统游戏空间的进出事件驱动：收到退出即回落日常。
+            # 小窗/通知不会发送该事件，故不需要"是否还在任务栈"的额外复查。
+            echo daily > "$DATA/scene" 2>/dev/null
+            : > "$DATA/foreground" 2>/dev/null
+            log "事件: 退出游戏"
+            settle
             ;;
           *"screen_toggled: 0"*)
             apply_screen_state 0
@@ -159,22 +147,10 @@ backup_migrate
 start_listener
 settle
 
-# 主循环：只做监听存活检查（30 秒一次，不读锁屏/温度节点）。
-# 唯一例外：卡在游戏档时确认游戏是否还在任务栈（仅游戏会话期间，待机不触发）。
+# 主循环：只做监听存活检查（30 秒一次，不读锁屏/温度节点，也不查任务栈）
 while :; do
   [ -f "$DATA/stop" ] && { log "收到 stop"; break; }
   listener_alive || { log "监听已退出，重启"; start_listener; }
-
-  if [ "$(cat "$DATA/scene" 2>/dev/null)" = "game" ]; then
-    k=$(cat "$DATA/foreground" 2>/dev/null)
-    if [ -n "$k" ] && ! dumpsys activity recents 2>/dev/null | grep -qF "$k"; then
-      log "状态校正：卡在游戏档（$k 已不在任务栈），回落日常"
-      echo daily > "$DATA/scene" 2>/dev/null
-      : > "$DATA/foreground" 2>/dev/null
-      settle
-    fi
-  fi
-
   sleep 30
 done
 
