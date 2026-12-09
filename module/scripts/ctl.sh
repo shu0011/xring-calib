@@ -128,7 +128,20 @@ case "${1:-status}" in
       echo "$p" > "$DATA/scene" 2>/dev/null
     fi
     if [ "$p" = "auto" ]; then
-      # 交给守护进程按当前场景解析；这里立即跑一次，便于马上看到效果
+      # 切回自动先清掉强制档留下的 scene，否则会按残留的 game 解析成游戏档。
+      # 之后真正的游戏事件会重新把 scene 置为 game。
+      # 若此刻确实还在游戏里（前台包仍在最近任务栈），保持游戏档，不要误降日常
+      fg=$(cat "$DATA/foreground" 2>/dev/null)
+      keep=no
+      if [ -n "$fg" ] && dumpsys activity recents 2>/dev/null | grep -qF "$fg"; then
+        keep=yes
+      fi
+      if [ "$keep" = "yes" ]; then
+        echo game > "$DATA/scene" 2>/dev/null
+      else
+        echo daily > "$DATA/scene" 2>/dev/null
+        : > "$DATA/foreground" 2>/dev/null
+      fi
       s=$(cat "$DATA/scene" 2>/dev/null)
       case "$s" in game) t=game ;; *) t=daily ;; esac
       echo "自动档：当前场景 $t"
