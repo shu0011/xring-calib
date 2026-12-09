@@ -11,7 +11,7 @@ MODDIR=${MODDIR:-/data/adb/modules/xring-calib}
 load_config
 
 valid_profile() {
-  case "$1" in auto|daily|game) return 0 ;; esac
+  case "$1" in auto|daily|game|off) return 0 ;; esac
   return 1
 }
 
@@ -115,6 +115,13 @@ case "${1:-status}" in
   set)
     p=$2
     valid_profile "$p" || { echo "非法档位：$p"; exit 2; }
+    if [ "$p" = "off" ]; then
+      sh "$MODDIR/scripts/restore.sh"
+      conf_set PROFILE off
+      echo off > "$DATA/current_profile" 2>/dev/null
+      echo "已还原官方并暂停"
+      exit 0
+    fi
     conf_set PROFILE "$p"
     # 强制档位时同步 scene，避免界面"场景"仍显示上一次的自动识别结果
     if [ "$p" != "auto" ]; then
@@ -167,6 +174,11 @@ case "${1:-status}" in
     fi
     ;;
   apply)
+    if [ "$PROFILE" = "off" ]; then
+      sh "$MODDIR/scripts/restore.sh"
+      echo off > "$DATA/current_profile" 2>/dev/null
+      exit 0
+    fi
     # auto 档按当前场景解析，再应用；否则直接应用强制档
     t=$PROFILE
     if [ "$t" = "auto" ]; then
@@ -180,6 +192,9 @@ case "${1:-status}" in
     ;;
   restore)
     sh "$MODDIR/scripts/restore.sh"
+    conf_set PROFILE off
+    echo off > "$DATA/current_profile" 2>/dev/null
+    echo "已还原官方并暂停：守护不再应用档位，选择任意档位即可恢复"
     ;;
   log)
     n=${2:-60}
