@@ -31,6 +31,12 @@ read_fg_pkg() {
 
 settle() {
   load_config
+  # off = 已还原官方，暂停应用（守护继续跑，但不再改任何节点）
+  if [ "${PROFILE}" = "off" ]; then
+    echo off > "$DATA/current_profile" 2>/dev/null
+    log "已暂停（off）：不应用任何档位"
+    return 0
+  fi
   if [ "${PROFILE}" = "auto" ]; then
     s=$(cat "$DATA/scene" 2>/dev/null)
     case "$s" in game) w=game ;; *) w=daily ;; esac
