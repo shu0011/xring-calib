@@ -37,6 +37,24 @@ lock() {
 }
 unlock() { rm -rf "$LOCKD" 2>/dev/null; }
 
+# ---- X925 在线核同步 ----
+# core_ctl 的 max_cpus 只是"允许上限"，不会主动把已下线的核拉回在线。
+# 锁屏把 cpu8/9 下线后，解锁只恢复 max_cpus 不够，必须显式写 online。
+x925_sync_online() {
+  want=$1
+  case "$want" in ''|*[!0-9]*) return 0 ;; esac
+  for c in 8 9; do
+    p="/sys/devices/system/cpu/cpu$c/online"
+    [ -e "$p" ] || continue
+    idx=$(( c - 7 ))   # cpu8 -> 1, cpu9 -> 2
+    if [ "$want" -ge "$idx" ]; then
+      [ "$(cat "$p" 2>/dev/null)" = "1" ] || write_node "$p" 1
+    else
+      [ "$(cat "$p" 2>/dev/null)" = "0" ] || write_node "$p" 0
+    fi
+  done
+}
+
 # ---- 亮锁屏判据 ----
 # thermal_message/screen_state 在本机不可靠（实测解锁时报 0 -> 会误判锁屏）。
 # 一律以锁屏状态为准；解锁由 logcat 事件触发恢复，不依赖熄屏。
