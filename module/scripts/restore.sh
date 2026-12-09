@@ -53,7 +53,7 @@ restore_one DDR_MAX "$DDR/max_freq"
 restore_one DDR_MIN "$DDR/min_freq"
 restore_one DDR_GOV "$DDR/governor"
 
-echo "auto" > "$DATA/current_profile" 2>/dev/null
+echo "off" > "$DATA/current_profile" 2>/dev/null
 log "已全部还原"
 unlock
 echo "已还原到官方原值"
