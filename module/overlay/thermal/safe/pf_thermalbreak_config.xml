@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Root>
+    <ThermalBreakConfig>
+        <Id>1</Id>
+        <Name>NormalScence</Name>
+        <ModeConfig>
+            <Temperature>37</Temperature>
+            <PerformanceMode>boost:1 cpu0:1603200 cpu2:1718400 cpu4:2812800 cpu8:3148800</PerformanceMode>
+            <LowPowerMode>boost:1 cpu0:1228800 cpu2:1363200 cpu4:2083200 cpu8:2592000</LowPowerMode>
+            <NormalMode>boost:1 cpu0:1411200 cpu2:1536000 cpu4:2678400 cpu8:2976000</NormalMode>
+        </ModeConfig>
+        <ModeConfig>
+            <Temperature>43</Temperature>
+            <PerformanceMode>boost:1 cpu0:1228800 cpu2:1363200 cpu4:2236800 cpu8:2976000</PerformanceMode>
+            <LowPowerMode>boost:1 cpu0:835200 cpu2:1017600 cpu4:1728000 cpu8:2400000</LowPowerMode>
+            <NormalMode>boost:1 cpu0:1036800 cpu2:1200000 cpu4:2083200 cpu8:2793600</NormalMode>
+        </ModeConfig>
+        <ModeConfig>
+            <Temperature>48</Temperature>
+            <PerformanceMode>boost:1 cpu0:835200 cpu2:1017600 cpu4:1555200 cpu8:2592000</PerformanceMode>
+            <LowPowerMode>boost:1 cpu0:557060 cpu2:691200 cpu4:816000 cpu8:2044800</LowPowerMode>
+            <NormalMode>boost:1 cpu0:557060 cpu2:691200 cpu4:940800 cpu8:2198400</NormalMode>
+        </ModeConfig>
+    </ThermalBreakConfig>
+    <ThermalBreakConfig>
+        <Id>2</Id>
+        <Name>SportScence</Name>
+        <ModeConfig>
+            <Temperature>37</Temperature>
+            <PerformanceMode>boost:1 cpu0:1603200 cpu2:1718400 cpu4:2812800 cpu8:3148800</PerformanceMode>
+            <LowPowerMode>boost:1 cpu0:1228800 cpu2:1363200 cpu4:2083200 cpu8:2592000</LowPowerMode>
+            <NormalMode>boost:1 cpu0:1603200 cpu2:1536000 cpu4:2678400 cpu8:2976000</NormalMode>
+        </ModeConfig>
+        <ModeConfig>
+            <Temperature>43</Temperature>
+            <PerformanceMode>boost:1 cpu0:1228800 cpu2:1363200 cpu4:2236800 cpu8:2976000</PerformanceMode>
+            <LowPowerMode>boost:1 cpu0:835200 cpu2:1017600 cpu4:1728000 cpu8:2400000</LowPowerMode>
+            <NormalMode>boost:1 cpu0:1036800 cpu2:1200000 cpu4:2083200 cpu8:2793600</NormalMode>
+        </ModeConfig>
+        <ModeConfig>
+            <Temperature>48</Temperature>
+            <PerformanceMode>boost:1 cpu0:835200 cpu2:1017600 cpu4:1555200 cpu8:2592000</PerformanceMode>
+            <LowPowerMode>boost:1 cpu0:557060 cpu2:691200 cpu4:816000 cpu8:2044800</LowPowerMode>
+            <NormalMode>boost:1 cpu0:557060 cpu2:691200 cpu4:940800 cpu8:2198400</NormalMode>
+        </ModeConfig>
+    </ThermalBreakConfig>
+</Root>
