@@ -71,6 +71,7 @@ if [ "$cur_en" != "1" ]; then
   write_node "$CPU8_CTL/enable" "1"
 fi
 write_node "$CPU8_CTL/max_cpus" "$WANT_X925"
+x925_sync_online "$WANT_X925"
 
 # 若 max_cpus=0，把已在线的 8/9 下线（内核会自己处理，这里兜底）
 if [ "$WANT_X925" = "0" ]; then
