@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>玄戒 O1 调度调整</title>
+<style>
+:root{
+  --bg:#f7f7f9; --card:#ffffff; --fg:#0d0d0f; --sub:#8a8a90; --line:#ececf0;
+  --accent:#3482ff; --accent-soft:#eaf1ff; --ok:#22a35a; --warn:#e08a1e; --danger:#e2493f;
+  --seg:#eeeef2;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0b0b0c; --card:#17171a; --fg:#f4f4f6; --sub:#8f8f96; --line:#26262b;
+  --accent:#4a90ff; --accent-soft:#1a2740; --ok:#57c98a; --warn:#e8a846; --danger:#f2695c;
+  --seg:#26262b;
+}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding:14px 14px 48px;background:var(--bg);color:var(--fg);
+  font:15px/1.5 -apple-system,"MiSans","PingFang SC","Noto Sans CJK SC",sans-serif;
+  -webkit-font-smoothing:antialiased}
+.head{padding:6px 4px 14px}
+.head h1{font-size:24px;font-weight:700;letter-spacing:-.4px;margin:0 0 3px}
+.head p{margin:0;color:var(--sub);font-size:12.5px}
+.group{font-size:13px;color:var(--sub);font-weight:600;margin:18px 4px 8px}
+.card{background:var(--card);border-radius:18px;overflow:hidden;
+  box-shadow:0 1px 2px rgba(0,0,0,.04),0 4px 16px rgba(0,0,0,.03)}
+@media (prefers-color-scheme:dark){.card{box-shadow:none}}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:54px;padding:0 16px;position:relative}
+.row+.row::before{content:"";position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--line)}
+.k{font-size:14.5px;color:var(--fg);flex:0 0 auto}
+.v{font-size:14px;color:var(--sub);font-variant-numeric:tabular-nums;text-align:right;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v.strong{color:var(--fg);font-weight:500}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--seg);
+  border-radius:14px;padding:4px;margin:12px}
+.seg button{appearance:none;border:0;background:transparent;color:var(--fg);font-family:inherit;
+  border-radius:11px;padding:10px 4px;font-size:14px;font-weight:500;cursor:pointer;transition:.18s}
+.seg button small{display:block;font-size:10.5px;color:var(--sub);font-weight:400;margin-top:2px;line-height:1.3}
+.seg button.on{background:var(--card);box-shadow:0 1px 4px rgba(0,0,0,.10);color:var(--accent)}
+.seg button.on small{color:var(--accent);opacity:.85}
+@media (prefers-color-scheme:dark){.seg button.on{background:#2c2c31;box-shadow:none}}
+.seg button:disabled{opacity:.5}
+.note{font-size:12px;color:var(--sub);line-height:1.65;padding:0 16px 14px}
+select{appearance:none;border:0;background:transparent;color:var(--accent);font-family:inherit;
+  font-size:14px;font-weight:500;text-align:right;padding:8px 20px 8px 8px;max-width:60%;
+  background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%);
+  background-position:calc(100% - 8px) 55%,calc(100% - 3px) 55%;background-size:5px 5px,5px 5px;
+  background-repeat:no-repeat}
+.btns{padding:4px 0}
+.btn{display:block;width:100%;border:0;background:transparent;color:var(--fg);font-family:inherit;
+  font-size:15px;padding:15px 16px;text-align:left;cursor:pointer;position:relative}
+.btn+.btn::before{content:"";position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--line)}
+.btn.primary{color:var(--accent)}
+.btn.danger{color:var(--danger)}
+.badge{display:inline-block;font-size:11px;padding:1px 8px;border-radius:9px;
+  background:var(--seg);color:var(--sub);margin-left:6px;font-weight:500}
+.badge.ok{background:var(--accent-soft);color:var(--accent)}
+.badge.warn{background:rgba(224,138,30,.14);color:var(--warn)}
+pre{background:var(--bg);border-radius:12px;padding:12px;margin:0 16px 14px;
+  font-size:11px;line-height:1.55;overflow:auto;max-height:260px;white-space:pre-wrap;
+  word-break:break-all;font-family:ui-monospace,SFMono-Regular,monospace;color:var(--sub)}
+/* ---- MIUI 风格选择器 ---- */
+.row.tap{cursor:pointer}
+.row.tap:active{background:var(--seg)}
+.v.pick{color:var(--accent);font-weight:500;display:flex;align-items:center;gap:4px}
+.v.pick::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--sub);
+  border-bottom:1.5px solid var(--sub);transform:rotate(-45deg);margin-top:-3px;opacity:.7}
+select.hidden-sel{display:none}
+.sheet-wrap{position:fixed;inset:0;z-index:60;display:none}
+.sheet-wrap.on{display:block}
+.sheet-bg{position:absolute;inset:0;background:rgba(0,0,0,.35);opacity:0;transition:.22s}
+.sheet-wrap.on .sheet-bg{opacity:1}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--card);
+  border-radius:22px 22px 0 0;padding:8px 0 max(14px,env(safe-area-inset-bottom));
+  transform:translateY(100%);transition:.26s cubic-bezier(.32,.72,0,1);
+  max-height:72vh;overflow:auto;box-shadow:0 -8px 32px rgba(0,0,0,.16)}
+.sheet-wrap.on .sheet{transform:translateY(0)}
+.sheet-handle{width:36px;height:4px;border-radius:2px;background:var(--line);margin:6px auto 10px}
+.sheet-title{text-align:center;font-size:13px;color:var(--sub);padding:2px 0 10px;font-weight:500}
+.sheet-item{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:54px;padding:0 20px;font-size:15.5px;position:relative}
+.sheet-item+.sheet-item::before{content:"";position:absolute;left:20px;right:0;top:0;height:.5px;background:var(--line)}
+.sheet-item:active{background:var(--seg)}
+.sheet-item .tick{opacity:0;width:18px;height:18px;flex:0 0 auto}
+.sheet-item.on .tick{opacity:1}
+.sheet-item.on{color:var(--accent)}
+.sheet-cancel{margin:8px 16px 0;padding:14px;text-align:center;font-size:15.5px;
+  color:var(--sub);border-top:.5px solid var(--line)}
+.sheet-cancel:active{opacity:.6}
+#toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%) translateY(16px);
+  background:rgba(20,20,22,.94);color:#fff;padding:11px 20px;border-radius:22px;font-size:13.5px;
+  opacity:0;transition:.2s;pointer-events:none;max-width:86vw;text-align:center;
+  box-shadow:0 6px 24px rgba(0,0,0,.22)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>调度调整</h1>
+  <p>玄戒 O1</p>
+</div>
+
+<div class="group">当前状态 <span id="live" class="badge">初始化</span></div>
+<div class="card">
+  <div class="row"><span class="k">场景</span><span class="v strong" id="s-scene">—</span></div>
+  <div class="row"><span class="k">屏幕 / 渲染抬频</span><span class="v" id="s-screen">—</span></div>
+  <div class="row"><span class="k">大核 P4 当前 / 上限</span><span class="v" id="s-p4">—</span></div>
+  <div class="row"><span class="k">超大核 X925</span><span class="v" id="s-x925">—</span></div>
+  <div class="row"><span class="k">cpuset 后台 / 前台</span><span class="v" id="s-cpuset">—</span></div>
+  <div class="row"><span class="k">GPU 当前 / 上限</span><span class="v" id="s-gpu">—</span></div>
+  <div class="row"><span class="k">内存</span><span class="v" id="s-ddr">—</span></div>
+  <div class="row"><span class="k">CPU 温度</span><span class="v" id="s-temp">—</span></div>
+  <div class="row"><span class="k">GPU 上限 / 降频阈值</span><span class="v" id="s-gpuprof">—</span></div>
+  <div class="row"><span class="k">温控覆盖</span><span class="v" id="s-thermal">—</span></div>
+</div>
+
+<div class="group">运行模式</div>
+<div class="card">
+  <div class="seg">
+    <button data-p="auto"><b>自动</b><small>跟随游戏事件</small></button>
+    <button data-p="daily"><b>日常</b><small>X925 单核</small></button>
+    <button data-p="game"><b>游戏</b><small>性能放开</small></button>
+  </div>
+  <div class="note" id="p-note">自动档跟随游戏事件切换。日常与游戏档都会把后台任务限制在小核、前台限制在 P4，X925 只留给顶层应用。锁屏后进入低功耗档，解锁自动恢复。</div>
+</div>
+
+<div class="group">温度伪装</div>
+<div class="card">
+  <div class="row tap" data-sel="sel-tempfake" data-title="游戏内温度下调"><span class="k">游戏内温度下调</span>
+    <span class="v pick" id="v-tempfake">关闭</span>
+    <select id="sel-tempfake" class="hidden-sel">
+      <option value="0">关闭</option>
+      <option value="10">10 ℃</option>
+      <option value="15">15 ℃</option>
+      <option value="20">20 ℃</option>
+      <option value="25">25 ℃</option>
+      <option value="30">30 ℃</option>
+    </select>
+  </div>
+  <div class="note">开启后，游戏测到的温度会比实际更低，从而推迟「高温降画质」的触发时机。仅在游戏档生效，退出游戏即恢复真实温度。</div>
+</div>
+
+<div class="group">游戏时 GPU / 内存</div>
+<div class="card">
+  <div class="row tap" data-sel="sel-gpu" data-title="GPU 恒定频率"><span class="k">GPU 恒定频率</span>
+    <span class="v pick" id="v-gpu">不锁</span>
+    <select id="sel-gpu" class="hidden-sel">
+      <option value="0">不锁</option>
+      <option value="52225000">52 MHz</option>
+      <option value="104450000">104 MHz</option>
+      <option value="156675000">156 MHz</option>
+      <option value="208900000">208 MHz</option>
+      <option value="278530000">278 MHz</option>
+      <option value="334230000">334 MHz</option>
+      <option value="441600000">441 MHz</option>
+      <option value="556800000">556 MHz</option>
+      <option value="672000000">672 MHz</option>
+      <option value="806400000">806 MHz</option>
+      <option value="960000000">960 MHz</option>
+      <option value="1075200000">1075 MHz</option>
+      <option value="1200000000">1200 MHz</option>
+      <option value="1296000000">1296 MHz</option>
+      <option value="1392000000">1392 MHz</option>
+    </select>
+  </div>
+  <div class="row tap" data-sel="sel-ddr" data-title="内存频率"><span class="k">内存频率</span>
+    <span class="v pick" id="v-ddr">不锁</span>
+    <select id="sel-ddr" class="hidden-sel">
+      <option value="0">不锁</option>
+      <option value="2133000000">2133 MHz</option>
+      <option value="2750000000">2750 MHz</option>
+      <option value="3608000000">3608 MHz</option>
+      <option value="4200000000">4200 MHz</option>
+      <option value="5472000000">5472 MHz</option>
+      <option value="6400000000">6400 MHz</option>
+      <option value="8533000000">8533 MHz</option>
+      <option value="9600000000">9600 MHz</option>
+    </select>
+  </div>
+  <div class="note">档位取自本机 GPU 全部硬件频率。选定后固定在该频率运行，不随负载浮动；频率上限仍由档位温控自动控制。选「不锁」交给系统按负载调频。</div>
+</div>
+
+<div class="group">维护</div>
+<div class="card">
+  <div class="btns">
+    <button class="btn primary" id="btn-apply">重新应用当前档位</button>
+    <button class="btn" id="btn-log">查看运行日志</button>
+    <button class="btn" id="btn-diag">环境诊断</button>
+    <button class="btn danger" id="btn-restore">还原官方设置</button>
+  </div>
+  <pre id="out" style="display:none"></pre>
+</div>
+
+<div class="group">诊断信息（界面异常请截图这部分）</div>
+<div class="card"><pre id="diag">检测中…</pre></div>
+
+<div class="sheet-wrap" id="sheet">
+  <div class="sheet-bg" id="sheet-bg"></div>
+  <div class="sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title" id="sheet-title">选择</div>
+    <div id="sheet-list"></div>
+    <div class="sheet-cancel" id="sheet-cancel">取消</div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const DIR='/data/adb/modules/xring-calib';
+const $=id=>document.getElementById(id);
+let toastTimer=null, MODE=null;
+
+function dlog(s){ const d=$('diag'); d.textContent += (d.textContent?'\n':'') + s; }
+
+function toast(msg,bad){
+  const t=$('toast'); t.textContent=msg;
+  t.style.background=bad?'rgba(226,73,63,.95)':'rgba(20,20,22,.94)';
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>t.classList.remove('show'),3000);
+}
+
+/* ksu.exec 第三个参数是回调函数名字符串（官方新版），老版可直接传函数 */
+let SEQ=0;
+function bridgeCall(cmd, options, asName){
+  return new Promise(function(resolve){
+    if(typeof ksu==='undefined'||!ksu||typeof ksu.exec!=='function'){
+      return resolve({errno:-1,out:'',err:'NO_KSU'});
+    }
+    const name='__wb_'+(Date.now())+'_'+(SEQ++);
+    let done=false, timer=null;
+    const finish=function(v){
+      if(done) return;
+      done=true; if(timer) clearTimeout(timer);
+      try{ delete window[name]; }catch(e){}
+      resolve(v);
+    };
+    timer=setTimeout(function(){ finish({errno:-1,out:'',err:'TIMEOUT'}); },30000);
+    window[name]=function(errno,stdout,stderr){
+      finish({errno:Number(errno||0),out:String(stdout==null?'':stdout),err:String(stderr==null?'':stderr)});
+    };
+    const opts = JSON.stringify(options||{});
+    try{
+      if(asName) ksu.exec(cmd, opts, name);
+      else ksu.exec(cmd, opts, window[name]);
+    }catch(e){ finish({errno:-1,out:'',err:'THROW:'+e}); }
+  });
+}
+
+async function exec(cmd){
+  if(MODE==='name') return bridgeCall(cmd,{cwd:'/'},true);
+  if(MODE==='fn')   return bridgeCall(cmd,{cwd:'/'},false);
+  let r=await bridgeCall('echo __P__',{cwd:'/'},true);
+  if(r.errno===0 && String(r.out).indexOf('__P__')>=0){ MODE='name'; dlog('exec 通道: 官方 window[名] 方式'); return bridgeCall(cmd,{cwd:'/'},true); }
+  dlog('官方方式失败: err='+r.err+' errno='+r.errno);
+  r=await bridgeCall('echo __P__',{cwd:'/'},false);
+  if(r.errno===0 && String(r.out).indexOf('__P__')>=0){ MODE='fn'; dlog('exec 通道: 老版函数方式'); return bridgeCall(cmd,{cwd:'/'},false); }
+  dlog('老版方式也失败: err='+r.err+' errno='+r.errno);
+  MODE='none';
+  return {errno:-1,out:'',err:'EXEC_UNUSABLE'};
+}
+
+function parseKV(txt){
+  const o={};
+  String(txt||'').split('\n').forEach(function(l){
+    const i=l.indexOf('=');
+    if(i>0) o[l.slice(0,i).trim()]=l.slice(i+1).trim();
+  });
+  return o;
+}
+function msgOf(r){ return (r&&(r.err||r.out))||''; }
+
+async function diag(){
+  const d=$('diag'); d.textContent='';
+  dlog('UA: '+navigator.userAgent.slice(0,90));
+  dlog('typeof ksu = '+typeof ksu);
+  if(typeof ksu!=='undefined'&&ksu){
+    try{ dlog('ksu keys = '+JSON.stringify(Object.keys(ksu))); }catch(e){ dlog('ksu keys 读取失败'); }
+    try{ dlog('typeof ksu.exec = '+typeof ksu.exec); }catch(e){}
+  }
+  const r=await exec('id');
+  dlog('---- exec id ----');
+  dlog('errno='+r.errno+' out='+JSON.stringify(String(r.out||'').slice(0,100))+' err='+JSON.stringify(String(r.err||'').slice(0,100)));
+  if(r.errno===0 && /uid=0/.test(String(r.out))) dlog('结论：exec 可用且已 root');
+  else if(r.errno===0) dlog('结论：exec 可用但非 root');
+  else dlog('结论：exec 不可用（'+r.err+'）');
+  const r2=await exec('sh '+DIR+'/scripts/ctl.sh status');
+  dlog('---- ctl status ----');
+  dlog('errno='+r2.errno+' 输出长度='+String(r2.out||'').length);
+  if(r2.out) dlog(String(r2.out).slice(0,220));
+}
+
+async function refresh(){
+  const live=$('live');
+  const r=await exec('sh '+DIR+'/scripts/ctl.sh status');
+  if(r.errno!==0||!r.out){
+    live.textContent=(r.err==='NO_KSU')?'无 ksu 接口':'读取失败';
+    live.className='badge warn';
+    return;
+  }
+  const s=parseKV(r.out);
+  const sceneName={game:'游戏',daily:'日常',idle:'待机',unknown:'未知'}[s.scene]||s.scene||'—';
+  $('s-scene').textContent=sceneName+((s.scene==='game'&&s.scene_pkg)?' · '+s.scene_pkg:'');
+  var scr=(s.screen==='0')?'锁屏':((s.screen==='1')?'已解锁':'—');
+  var bt=s.boost_rtg?(' · 抬频 '+(Number(s.boost_rtg)/1000000).toFixed(2)+' GHz'):'';
+  $('s-screen').textContent=scr+bt;
+  $('s-p4').textContent=(s.p4_cur||0)+' / '+(s.p4_max||0)+' MHz';
+  $('s-x925').textContent=(s.x925_online||0)+'/'+(s.x925_total||2)+' 核在线';
+  $('s-cpuset').textContent=(s.cpuset_bg||'—')+' / '+(s.cpuset_fg||'—');
+  $('s-gpu').textContent=(s.gpu_cur||0)+' / '+(s.gpu_max||0)+' MHz';
+  $('s-ddr').textContent=(s.ddr_cur||0)+' MHz · '+(s.ddr_gov||'—');
+  $('s-temp').textContent=s.temp?(s.temp/1000).toFixed(1)+' °C':'—';
+  $('s-gpuprof').textContent=(s.gpu_prof_limit||'—')+' MHz · 降频阈'+((s.gpu_trip?Math.round(s.gpu_trip/1000):'—')+'℃');
+  $('s-thermal').textContent={off:'原厂',safe:'保守',aggr:'激进'}[s.cfg_thermal]||'—';
+  live.textContent='已连接'; live.className='badge ok';
+  if(s.conflict&&s.conflict!=='none'){ live.textContent='冲突:'+s.conflict; live.className='badge warn'; }
+  document.querySelectorAll('.seg button').forEach(function(b){ b.classList.toggle('on',b.dataset.p===(s.mode||'auto')); });
+  if(s.cfg_gpu_max!==undefined) $('sel-gpu').value=s.cfg_gpu_max;
+  if(s.temp_fake!==undefined) $('sel-tempfake').value=s.temp_fake;
+  if(s.cfg_ddr!==undefined) $('sel-ddr').value=s.cfg_ddr;
+  syncPickLabels();
+}
+
+async function setProfile(p){
+  const btn=document.querySelector('.seg button[data-p="'+p+'"]');
+  if(btn) btn.disabled=true;
+  try{
+    const r=await exec('sh '+DIR+'/scripts/ctl.sh set '+p);
+    if(r.errno===0) toast('已切换到「'+({auto:'自动',daily:'日常',game:'游戏'}[p])+'」');
+    else toast(msgOf(r)||'切换失败',true);
+    await refresh();
+  }catch(e){ toast('异常:'+e,true); }
+  finally{ if(btn) btn.disabled=false; }
+}
+
+async function saveGpuDdr(){
+  const g=$('sel-gpu').value, d=$('sel-ddr').value, t=$('sel-tempfake').value;
+  await exec('sh '+DIR+'/scripts/ctl.sh setcfg TEMP_FAKE_OFFSET '+t);
+  const r=await exec('sh '+DIR+'/scripts/ctl.sh gpu '+g+' - 0 '+d);
+  if(r.errno===0) toast('已保存'); else toast(msgOf(r)||'保存失败',true);
+  await refresh();
+}
+
+async function showOut(cmd,bad){
+  const r=await exec(cmd);
+  const o=$('out'); o.style.display='block';
+  o.textContent=((r.out||'')+(r.err?('\n[err] '+r.err):''))||'(无输出)';
+  toast(r.errno===0?'完成':(msgOf(r)||bad||'失败'), r.errno!==0);
+  await refresh();
+}
+
+function arm(el,fn){
+  if(el.dataset.armed==='1'){ el.dataset.armed='0'; el.textContent=el.dataset.txt; fn(); return; }
+  el.dataset.txt=el.textContent; el.dataset.armed='1'; el.textContent='再点一次确认';
+  setTimeout(function(){ if(el.dataset.armed==='1'){ el.dataset.armed='0'; el.textContent=el.dataset.txt; } },5000);
+}
+
+/* ---- MIUI 风格选择器 ---- */
+const TICK='<svg class="tick" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5.5 5.5L20 6.5"/></svg>';
+let sheetSel=null;
+
+function syncPickLabels(){
+  [['sel-tempfake','v-tempfake'],['sel-gpu','v-gpu'],['sel-ddr','v-ddr']].forEach(function(pair){
+    const sel=$(pair[0]), lab=$(pair[1]);
+    if(!sel||!lab) return;
+    const op=sel.options[sel.selectedIndex];
+    lab.textContent = op ? op.textContent : '—';
+  });
+}
+
+function openPicker(selId, title){
+  const sel=$(selId); if(!sel) return;
+  sheetSel=sel;
+  $('sheet-title').textContent=title||'选择';
+  const list=$('sheet-list'); list.innerHTML='';
+  Array.prototype.forEach.call(sel.options, function(op){
+    const d=document.createElement('div');
+    d.className='sheet-item'+(op.selected?' on':'');
+    d.innerHTML='<span>'+op.textContent+'</span>'+TICK;
+    d.addEventListener('click',function(){
+      if(sel.value!==op.value){
+        sel.value=op.value;
+        syncPickLabels();
+        closeSheet();
+        saveGpuDdr();
+      }else{
+        closeSheet();
+      }
+    });
+    list.appendChild(d);
+  });
+  $('sheet').classList.add('on');
+}
+
+function closeSheet(){ $('sheet').classList.remove('on'); sheetSel=null; }
+
+document.querySelectorAll('.row.tap').forEach(function(r){
+  r.addEventListener('click',function(){ openPicker(r.dataset.sel, r.dataset.title); });
+});
+$('sheet-bg').addEventListener('click',closeSheet);
+$('sheet-cancel').addEventListener('click',closeSheet);
+
+document.querySelectorAll('.seg button').forEach(function(b){ b.addEventListener('click',function(){ setProfile(b.dataset.p); }); });
+$('btn-apply').addEventListener('click',function(){ showOut('sh '+DIR+'/scripts/ctl.sh apply'); });
+$('btn-log').addEventListener('click',function(){ showOut('sh '+DIR+'/scripts/ctl.sh log 60'); });
+$('btn-diag').addEventListener('click',diag);
+$('btn-restore').addEventListener('click',function(e){ var el=e.currentTarget; arm(el,function(){ showOut('sh '+DIR+'/scripts/ctl.sh restore'); }); });
+
+(async function(){ await diag(); await refresh(); })();
+setInterval(function(){ if(!document.hidden) refresh(); },6000);
+</script>
+</body>
+</html>
