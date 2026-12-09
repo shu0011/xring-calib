@@ -46,6 +46,16 @@ start() {
   case "$off" in ''|*[!0-9]*) echo "幅度需为数字"; exit 2 ;; esac
   [ "$off" -gt 0 ] || { stop; return 0; }
 
+  # 快路径：同幅度且守护仍在刷新 -> 直接复用，避免每次切档重建 39 个挂载
+  if [ -f "$TD/offset" ] && [ "$(cat "$TD/offset" 2>/dev/null)" = "$off" ] && [ -f "$MAP" ]; then
+    beat=$(cat "$TD/heartbeat" 2>/dev/null); now=$(date +%s 2>/dev/null)
+    case "$beat$now" in *[!0-9]*) beat=0 ;; esac
+    if [ -n "$beat" ] && [ $((now - beat)) -lt 10 ] && kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; then
+      echo "温度伪装已在生效（-${off}℃），跳过重建"
+      return 0
+    fi
+  fi
+
   touch "$STOPF" 2>/dev/null
   [ -f "$PIDF" ] && kill "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
   kill_all_daemon
