@@ -118,13 +118,6 @@ else
   v=$(bak_get GPU_DEV_LIMIT);  [ -n "$v" ] && write_node /sys/class/thermal/thermal_message/devfreq_gpu_limit "$v"
 fi
 
-# --- 4) GPU 上限（0 = 不动；超温控会被钳制并记录）---
-if [ -n "$WANT_GPU" ] && [ "$WANT_GPU" != "0" ]; then
-  set_gpu_max "$WANT_GPU"
-else
-  set_gpu_max 0
-fi
-
 # --- 4c) 降频阈值：第一档 70->85，其余 +5（critical 不动）---
 set_two_trips() {
   _z=$1; _a=$2; _b=$3
@@ -158,13 +151,26 @@ elif [ "$TARGET" = "daily" ]; then
   v=$(bak_get GPU_POLLING); [ -n "$v" ] && write_node "$GPU/polling_interval" "$v"
 fi
 
+# --- 4) GPU 上限（0 = 不动；超温控会被钳制并记录）---
+if [ -n "$WANT_GPU" ] && [ "$WANT_GPU" != "0" ]; then
+  set_gpu_max "$WANT_GPU"
+  if [ "${GAME_GPU_GUARD:-1}" = "1" ]; then
+    gpu_lock_guard_start "$WANT_GPU"
+  else
+    gpu_lock_guard_stop
+  fi
+else
+  set_gpu_max 0
+  gpu_lock_guard_stop
+fi
+
 # --- 6) DDR 锁频（0 = 解锁回官方）---
 lock_ddr "${WANT_DDR:-0}"
 
 # --- 7) 温控策略：日常=保守，游戏=激进 ---
 if [ "$TARGET" = "game" ]; then TM=aggr; else TM=safe; fi
 # --- 7b) 温度伪装：仅游戏档，按配置幅度 ---
-sh "$MODDIR/scripts/temp_fake.sh" "$([ "$TARGET" = "game" ] && echo start || echo stop)" "${TEMP_FAKE_OFFSET:-0}" >/dev/null 2>&1
+sh "$MODDIR/scripts/temp_fake.sh" "$([ "$TARGET" = "game" ] && echo start || echo stop)" "${TEMP_FAKE_OFFSET:-0}" "${TEMP_FAKE_MODE:-freeze}" >/dev/null 2>&1
 log "温度伪装 -> $([ "$TARGET" = "game" ] && echo "-${TEMP_FAKE_OFFSET:-0}℃" || echo 关闭)"
 
 ovmsg=$(sh "$MODDIR/scripts/overlay.sh" apply "$TM" 2>&1)
