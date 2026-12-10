@@ -125,7 +125,11 @@ case "${1:-status}" in
     [ "$have_gpu" = "1" ] && echo "gpu_temp=$gpu_max"
     echo "cfg_gpu_max=${GAME_GPU_MAX:-0}"
     echo "cfg_ddr=${GAME_DDR_FREQ:-0}"
-    echo "temp_fake=${TEMP_FAKE_OFFSET:-0}"
+    if [ "${TEMP_FAKE_MODE:-freeze}" = "fixed" ]; then
+      echo "temp_fake=fixed"
+    else
+      echo "temp_fake=${TEMP_FAKE_OFFSET:-0}"
+    fi
     CURP=$(cat "$DATA/current_profile" 2>/dev/null)
     [ -n "$CURP" ] || CURP=daily
     case "$CURP" in
@@ -187,6 +191,37 @@ case "${1:-status}" in
     echo "已保存 DDR=$d"
     apply_effective
     ;;
+  tempfake)
+    # 注意：conf_set 内部使用全局变量 v，这里必须用 tv 避免被覆盖
+    tv=$2
+    case "$tv" in
+      0)
+        conf_set TEMP_FAKE_MODE freeze
+        conf_set TEMP_FAKE_OFFSET 0
+        ;;
+      fixed)
+        conf_set TEMP_FAKE_MODE fixed
+        conf_set TEMP_FAKE_OFFSET 0
+        ;;
+      ''|*[!0-9]*)
+        echo "温度选项不合法：$tv"; exit 2 ;;
+      *)
+        conf_set TEMP_FAKE_MODE live
+        conf_set TEMP_FAKE_OFFSET "$tv"
+        ;;
+    esac
+    load_config   # 重新读取，拿到刚写入的值
+    ap=$(cat "$DATA/current_profile" 2>/dev/null)
+    if [ "$ap" = "game" ]; then
+      if [ "$tv" = "0" ]; then
+        sh "$MODDIR/scripts/temp_fake.sh" stop >/dev/null 2>&1
+      else
+        sh "$MODDIR/scripts/temp_fake.sh" start "${TEMP_FAKE_OFFSET:-0}" "${TEMP_FAKE_MODE:-freeze}" >/dev/null 2>&1
+      fi
+    fi
+    echo "温度伪装已设为：$tv"
+    ;;
+
   setcfg)
     k=$2; v=$3
     case "$k" in ''|*[!A-Za-z0-9_]*) echo "非法配置名"; exit 2 ;; esac
