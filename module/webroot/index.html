@@ -106,13 +106,13 @@ select.hidden-sel{display:none}
 <div class="group">当前状态 <span id="live" class="badge">初始化</span></div>
 <div class="card">
   <div class="row"><span class="k">场景</span><span class="v strong" id="s-scene">—</span></div>
-  <div class="row"><span class="k">屏幕 / 渲染抬频</span><span class="v" id="s-screen">—</span></div>
   <div class="row"><span class="k">大核 P4 当前 / 上限</span><span class="v" id="s-p4">—</span></div>
   <div class="row"><span class="k">超大核 X925</span><span class="v" id="s-x925">—</span></div>
   <div class="row"><span class="k">cpuset 后台 / 前台</span><span class="v" id="s-cpuset">—</span></div>
   <div class="row"><span class="k">GPU 当前 / 上限</span><span class="v" id="s-gpu">—</span></div>
   <div class="row"><span class="k">内存</span><span class="v" id="s-ddr">—</span></div>
   <div class="row"><span class="k">CPU 温度</span><span class="v" id="s-temp">—</span></div>
+  <div class="row"><span class="k">GPU 温度</span><span class="v" id="s-gputemp">—</span></div>
   <div class="row"><span class="k">GPU 上限 / 降频阈值</span><span class="v" id="s-gpuprof">—</span></div>
   <div class="row"><span class="k">温控覆盖</span><span class="v" id="s-thermal">—</span></div>
 </div>
@@ -305,15 +305,13 @@ async function refresh(){
   const s=parseKV(r.out);
   const sceneName=(s.mode==='off')?'官方':({game:'游戏',daily:'日常',idle:'待机',unknown:'未知'}[s.scene]||s.scene||'—');
   $('s-scene').textContent=sceneName+((s.scene==='game'&&s.scene_pkg)?' · '+s.scene_pkg:'');
-  var scr=(s.screen==='0')?'锁屏':((s.screen==='1')?'已解锁':'—');
-  var bt=s.boost_rtg?(' · 抬频 '+(Number(s.boost_rtg)/1000000).toFixed(2)+' GHz'):'';
-  $('s-screen').textContent=scr+bt;
   $('s-p4').textContent=(s.p4_cur||0)+' / '+(s.p4_max||0)+' MHz';
   $('s-x925').textContent=(s.x925_online||0)+'/'+(s.x925_total||2)+' 核在线';
   $('s-cpuset').textContent=(s.cpuset_bg||'—')+' / '+(s.cpuset_fg||'—');
   $('s-gpu').textContent=(s.gpu_cur||0)+' / '+(s.gpu_max||0)+' MHz';
   $('s-ddr').textContent=(s.ddr_cur||0)+' MHz · '+(s.ddr_gov||'—');
   $('s-temp').textContent=s.temp?(s.temp/1000).toFixed(1)+' °C':'—';
+  $('s-gputemp').textContent=s.gpu_temp?(s.gpu_temp/1000).toFixed(1)+' °C':'—';
   $('s-gpuprof').textContent=(s.gpu_prof_limit||'—')+' MHz · 降频阈'+((s.gpu_trip?Math.round(s.gpu_trip/1000):'—')+'℃');
   $('s-thermal').textContent={off:'原厂',safe:'保守',aggr:'激进'}[s.cfg_thermal]||'—';
   live.textContent='已连接'; live.className='badge ok';

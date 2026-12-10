@@ -23,6 +23,8 @@ restore_one() {
 # 顺序：先恢复 core_ctl 允许全部核心，再恢复上限
 restore_one CPU8_ENABLE   "$CPU8_CTL/enable"
 restore_one CPU8_MAX_CPUS "$CPU8_CTL/max_cpus"
+# 同步在线状态（官方通常是双核在线），避免还原后 X925 仍是离线
+_m=$(bak_get CPU8_MAX_CPUS); [ -n "$_m" ] && x925_sync_online "$_m"
 
 # cpuset / uclamp 分区还原
 sh "$MODDIR/scripts/affinity.sh" restore >/dev/null 2>&1

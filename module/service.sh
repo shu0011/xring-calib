@@ -147,6 +147,10 @@ backup_migrate
 start_listener
 settle
 
+# 开机后期部分厂商服务会重写 cpuset/boost，延时再压一次，确保配置落地
+sleep 20
+[ -f "$DATA/stop" ] || settle
+
 # 主循环：只做监听存活检查（30 秒一次，不读锁屏/温度节点，也不查任务栈）
 while :; do
   [ -f "$DATA/stop" ] && { log "收到 stop"; break; }

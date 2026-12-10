@@ -96,7 +96,33 @@ case "${1:-status}" in
     echo "gpu_boost=$(cat $GPU/boost_enable 2>/dev/null)"
     echo "ddr_gov=$(cat $DDR/governor 2>/dev/null)"
     echo "ddr_cur=$(freq_mhz_hz "$(cat $DDR/cur_freq 2>/dev/null)")"
-    echo "temp=$(cat /sys/class/thermal/thermal_zone30/temp 2>/dev/null)"
+    # CPU 温度取所有 CPU 温区里的最高值（cpu-* / cpu_*），与常见监控软件口径一致
+    cpu_max=0; have_cpu=0
+    for z in /sys/class/thermal/thermal_zone*; do
+      t=$(cat "$z/type" 2>/dev/null)
+      case "$t" in cpu-*|cpu_*) ;; *) continue ;; esac
+      v=$(cat "$z/temp" 2>/dev/null)
+      case "$v" in ''|*[!0-9-]*) continue ;; esac
+      have_cpu=1
+      [ "$v" -gt "$cpu_max" ] 2>/dev/null && cpu_max=$v
+    done
+    if [ "$have_cpu" = "1" ]; then
+      echo "temp=$cpu_max"
+    else
+      echo "temp=$(cat /sys/class/thermal/thermal_zone30/temp 2>/dev/null)"
+    fi
+
+    # GPU 温度取所有 GPU 温区里的最高值（gpu*）
+    gpu_max=0; have_gpu=0
+    for z in /sys/class/thermal/thermal_zone*; do
+      t=$(cat "$z/type" 2>/dev/null)
+      case "$t" in gpu*) ;; *) continue ;; esac
+      v=$(cat "$z/temp" 2>/dev/null)
+      case "$v" in ''|*[!0-9-]*) continue ;; esac
+      have_gpu=1
+      [ "$v" -gt "$gpu_max" ] 2>/dev/null && gpu_max=$v
+    done
+    [ "$have_gpu" = "1" ] && echo "gpu_temp=$gpu_max"
     echo "cfg_gpu_max=${GAME_GPU_MAX:-0}"
     echo "cfg_ddr=${GAME_DDR_FREQ:-0}"
     echo "temp_fake=${TEMP_FAKE_OFFSET:-0}"

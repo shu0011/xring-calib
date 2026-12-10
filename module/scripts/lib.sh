@@ -280,9 +280,23 @@ set_gpu_max() {
     return 0
   fi
   # 恒定频率：min=max 让 devfreq 固定在该点（本机只有 dynamic governor）
-  write_node "$GPU/min_freq" "$want"
+  # 必须先抬 max 再抬 min：当前 max 低于目标时先写 min 会被内核回夹，
+  # 结果只剩"上限"而不是固定频率。
   write_node "$GPU/max_freq" "$want"
+  write_node "$GPU/min_freq" "$want"
   sleep 0.2
-  cur=$(cat "$GPU/cur_freq" 2>/dev/null)
-  log "GPU 锁定频率：${want}Hz 实际 ${cur}Hz"
+  vmax=$(cat "$GPU/max_freq" 2>/dev/null)
+  if [ "$vmax" != "$want" ]; then
+    write_node "$GPU/max_freq" "$want"
+    sleep 0.1
+  fi
+  vmin=$(cat "$GPU/min_freq" 2>/dev/null)
+  vmax=$(cat "$GPU/max_freq" 2>/dev/null)
+  vcur=$(cat "$GPU/cur_freq" 2>/dev/null)
+  if [ "$vmin" = "$want" ] && [ "$vmax" = "$want" ]; then
+    log "GPU 锁定频率：${want}Hz 实际 ${vcur}Hz"
+  else
+    log "GPU 锁定未完全生效：请求 ${want} min=${vmin} max=${vmax}"
+    echo "GPU 锁定未完全生效：min=${vmin} max=${vmax}（先放宽 GPU 温控上限）"
+  fi
 }

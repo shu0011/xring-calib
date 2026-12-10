@@ -66,15 +66,14 @@ start() {
 
   : > "$MAP"
   n=0
-  for z in /sys/class/thermal/thermal_zone*; do
-    node="$z/temp"
-    [ -e "$node" ] || continue
-    bn=$(basename "$z")
+  add_one() {
+    node=$1; bn=$2
+    [ -e "$node" ] || return 0
     b="$TD/rt/$bn"
     : > "$b" 2>/dev/null
-    mount --bind "$node" "$b" 2>/dev/null || { rm -f "$b"; continue; }
+    mount --bind "$node" "$b" 2>/dev/null || { rm -f "$b"; return 0; }
     real=$(cat "$b" 2>/dev/null)
-    case "$real" in ''|*[!0-9-]*) umount "$b" 2>/dev/null; rm -f "$b"; continue ;; esac
+    case "$real" in ''|*[!0-9-]*) umount "$b" 2>/dev/null; rm -f "$b"; return 0 ;; esac
     f="$TD/f_$bn"
     v=$(( real - off * 1000 )); [ "$v" -lt 0 ] && v=0
     echo "$v" > "$f"
@@ -82,7 +81,14 @@ start() {
     "$NM" rule add "$node" "$f" >/dev/null 2>&1
     echo "$node|$b|$f" >> "$MAP"
     n=$((n+1))
+  }
+  for z in /sys/class/thermal/thermal_zone*; do
+    add_one "$z/temp" "$(basename "$z")"
   done
+  # 1.0 有、r 版漏掉的 meta 节点（游戏降帧判定很可能读这里）
+  add_one /sys/class/thermal/thermal_message/board_sensor_temp board_sensor_temp
+  add_one /sys/class/thermal/thermal_message/board_sensor_other_temp board_sensor_other_temp
+  add_one /sys/class/thermal/thermal_message/ambient_sensor_temp ambient_sensor_temp
   echo "$off" > "$TD/offset"
   rm -f "$STOPF"
 
