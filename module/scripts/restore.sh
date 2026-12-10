@@ -45,6 +45,11 @@ _sz=$(soc_tz)
 restore_one GPU_DEV_LIMIT  /sys/class/thermal/thermal_message/devfreq_gpu_limit
 restore_one GPU_BOOST   "$GPU/boost_enable"
 restore_one GPU_POLLING "$GPU/polling_interval"
+# 先释放 dynamic/user_valid，再回 min/max
+if [ -e "$GPU/dynamic/user_valid" ]; then
+  write_node "$GPU/dynamic/user_valid" 0
+  write_node "$GPU/dynamic/user_freq" 0
+fi
 v=$(bak_get GPU_MIN); [ -n "$v" ] || v=52225000
 write_node "$GPU/min_freq" "$v"
 restore_one GPU_MAX     "$GPU/max_freq"

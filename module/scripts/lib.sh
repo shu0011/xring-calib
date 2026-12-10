@@ -266,11 +266,44 @@ lock_ddr() {
   fi
 }
 
-# ---- GPU 上限：写入后回读，检测温控钳制 ----
-# set_gpu_max <Hz>  0 表示不动
+# ---- GPU 恒定频率 ----
+# set_gpu_max <Hz>  0 表示不锁
+# 本机驱动只有 dynamic governor，min/max 由 governor 自己维护，外部写会被重算。
+# 正确接口是 dynamic/user_freq + user_valid=1；user_freq 受 max_freq 钳制，必须先抬 max。
 set_gpu_max() {
   want=$1
+  U="$GPU/dynamic"
   [ -e "$GPU/max_freq" ] || return 1
+
+  if [ -e "$U/user_freq" ] && [ -e "$U/user_valid" ]; then
+    if [ -z "$want" ] || [ "$want" = "0" ]; then
+      write_node "$U/user_valid" 0
+      write_node "$U/user_freq" 0
+      v=$(bak_get GPU_MAX); [ -n "$v" ] && write_node "$GPU/max_freq" "$v"
+      mn=$(bak_get GPU_MIN); [ -n "$mn" ] || mn=52225000
+      write_node "$GPU/min_freq" "$mn"
+      log "GPU 固定频率已释放"
+      return 0
+    fi
+    vmax=$(cat "$GPU/max_freq" 2>/dev/null)
+    [ "$vmax" = "$want" ] || write_node "$GPU/max_freq" "$want"
+    write_node "$U/user_freq" "$want"
+    write_node "$U/user_valid" 1
+    sleep 0.2
+    vuv=$(cat "$U/user_valid" 2>/dev/null)
+    vuf=$(cat "$U/user_freq" 2>/dev/null)
+    vcur=$(cat "$GPU/cur_freq" 2>/dev/null)
+    vmax=$(cat "$GPU/max_freq" 2>/dev/null)
+    if [ "$vuv" = "1" ] && [ "$vuf" = "$want" ]; then
+      log "GPU 固定频率：请求 ${want}Hz 实际 ${vcur}Hz（max=${vmax}）"
+    else
+      log "GPU 固定频率未生效：user_valid=${vuv} user_freq=${vuf} max=${vmax}"
+      echo "GPU 固定频率未生效（user_valid=${vuv}）"
+    fi
+    return 0
+  fi
+
+  # 兼容回退：没有 user_freq 接口的内核仍用 min=max
   if [ -z "$want" ] || [ "$want" = "0" ]; then
     v=$(bak_get GPU_MAX)
     [ -n "$v" ] && write_node "$GPU/max_freq" "$v"
@@ -279,9 +312,6 @@ set_gpu_max() {
     write_node "$GPU/min_freq" "$mn"
     return 0
   fi
-  # 恒定频率：min=max 让 devfreq 固定在该点（本机只有 dynamic governor）
-  # 必须先抬 max 再抬 min：当前 max 低于目标时先写 min 会被内核回夹，
-  # 结果只剩"上限"而不是固定频率。
   write_node "$GPU/max_freq" "$want"
   write_node "$GPU/min_freq" "$want"
   sleep 0.2

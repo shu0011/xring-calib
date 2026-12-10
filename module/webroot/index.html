@@ -58,7 +58,7 @@ select{appearance:none;border:0;background:transparent;color:var(--accent);font-
   background:var(--seg);color:var(--sub);margin-left:6px;font-weight:500}
 .badge.ok{background:var(--accent-soft);color:var(--accent)}
 .badge.warn{background:rgba(224,138,30,.14);color:var(--warn)}
-pre{background:var(--bg);border-radius:12px;padding:12px;margin:0 16px 14px;
+pre{background:var(--bg);border-radius:12px;padding:12px;margin:16px;
   font-size:11px;line-height:1.55;overflow:auto;max-height:260px;white-space:pre-wrap;
   word-break:break-all;font-family:ui-monospace,SFMono-Regular,monospace;color:var(--sub)}
 /* ---- MIUI 风格选择器 ---- */
@@ -187,9 +187,9 @@ select.hidden-sel{display:none}
 <div class="card">
   <div class="btns">
     <button class="btn primary" id="btn-apply">重新应用当前档位</button>
-    <button class="btn" id="btn-log">查看运行日志</button>
-    <button class="btn" id="btn-diag">环境诊断</button>
     <button class="btn danger" id="btn-restore">还原官方设置</button>
+    <button class="btn" id="btn-diag">环境诊断</button>
+    <button class="btn" id="btn-log">查看运行日志</button>
   </div>
   <pre id="out" style="display:none"></pre>
 </div>
@@ -351,9 +351,11 @@ async function saveGpuDdr(){
 
 async function showOut(cmd,bad){
   const r=await exec(cmd);
-  const o=$('out'); o.style.display='block';
+  const o=$('out');
+  o.style.display='block';
   o.textContent=((r.out||'')+(r.err?('\n[err] '+r.err):''))||'(无输出)';
   toast(r.errno===0?'完成':(msgOf(r)||bad||'失败'), r.errno!==0);
+  try{ o.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){}
   await refresh();
 }
 
