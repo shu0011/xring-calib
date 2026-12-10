@@ -32,6 +32,7 @@ sh "$MODDIR/scripts/affinity.sh" restore >/dev/null 2>&1
 sh "$MODDIR/scripts/boost.sh" restore >/dev/null 2>&1
 rm -f "$DATA/screen_off.active" 2>/dev/null
 sh "$MODDIR/scripts/temp_fake.sh" stop >/dev/null 2>&1
+gpu_lock_guard_stop
 restore_one P8_PL_MAX     "$CPUFREQ/policy8/xres/pl_max_freq"
 restore_one P4_PL_MAX     "$CPUFREQ/policy4/xres/pl_max_freq"
 restore_one P4_SCALING_MAX "$CPUFREQ/policy4/scaling_max_freq"
