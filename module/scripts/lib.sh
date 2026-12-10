@@ -37,6 +37,27 @@ lock() {
 }
 unlock() { rm -rf "$LOCKD" 2>/dev/null; }
 
+# ---- GPU 恒定频率守护 ----
+gpu_lock_guard_start() {
+  want=$1
+  case "$want" in ''|0|*[!0-9]*) gpu_lock_guard_stop; return 0 ;; esac
+  echo "$want" > "$DATA/gpu_lock.want" 2>/dev/null
+  rm -f "$DATA/gpu_lock.stop"
+  # 已在跑就不重启
+  for dp in $(/system/bin/ps -A -o PID,ARGS 2>/dev/null | grep -F "gpu_lock_daemon.sh" | grep -v grep | awk '{print $1}'); do
+    kill "$dp" 2>/dev/null
+  done
+  setsid /system/bin/sh "$MODDIR/scripts/gpu_lock_daemon.sh" </dev/null >/dev/null 2>&1 &
+}
+
+gpu_lock_guard_stop() {
+  touch "$DATA/gpu_lock.stop" 2>/dev/null
+  for dp in $(/system/bin/ps -A -o PID,ARGS 2>/dev/null | grep -F "gpu_lock_daemon.sh" | grep -v grep | awk '{print $1}'); do
+    kill "$dp" 2>/dev/null
+  done
+  rm -f "$DATA/gpu_lock.want" "$DATA/gpu_lock.stop" 2>/dev/null
+}
+
 # ---- X925 在线核同步 ----
 # core_ctl 的 max_cpus 只是"允许上限"，不会主动把已下线的核拉回在线。
 # 锁屏把 cpu8/9 下线后，解锁只恢复 max_cpus 不够，必须显式写 online。
@@ -272,61 +293,37 @@ lock_ddr() {
 # 正确接口是 dynamic/user_freq + user_valid=1；user_freq 受 max_freq 钳制，必须先抬 max。
 set_gpu_max() {
   want=$1
-  U="$GPU/dynamic"
   [ -e "$GPU/max_freq" ] || return 1
 
-  if [ -e "$U/user_freq" ] && [ -e "$U/user_valid" ]; then
-    if [ -z "$want" ] || [ "$want" = "0" ]; then
-      write_node "$U/user_valid" 0
-      write_node "$U/user_freq" 0
-      v=$(bak_get GPU_MAX); [ -n "$v" ] && write_node "$GPU/max_freq" "$v"
-      mn=$(bak_get GPU_MIN); [ -n "$mn" ] || mn=52225000
-      write_node "$GPU/min_freq" "$mn"
-      log "GPU 固定频率已释放"
-      return 0
+  if [ -z "$want" ] || [ "$want" = "0" ]; then
+    if [ -e "$GPU/dynamic/user_valid" ]; then
+      write_node "$GPU/dynamic/user_valid" 0
+      write_node "$GPU/dynamic/user_freq" 0
     fi
-    vmax=$(cat "$GPU/max_freq" 2>/dev/null)
-    [ "$vmax" = "$want" ] || write_node "$GPU/max_freq" "$want"
-    write_node "$U/user_freq" "$want"
-    write_node "$U/user_valid" 1
-    sleep 0.2
-    vuv=$(cat "$U/user_valid" 2>/dev/null)
-    vuf=$(cat "$U/user_freq" 2>/dev/null)
-    vcur=$(cat "$GPU/cur_freq" 2>/dev/null)
-    vmax=$(cat "$GPU/max_freq" 2>/dev/null)
-    if [ "$vuv" = "1" ] && [ "$vuf" = "$want" ]; then
-      log "GPU 固定频率：请求 ${want}Hz 实际 ${vcur}Hz（max=${vmax}）"
-    else
-      log "GPU 固定频率未生效：user_valid=${vuv} user_freq=${vuf} max=${vmax}"
-      echo "GPU 固定频率未生效（user_valid=${vuv}）"
-    fi
+    v=$(bak_get GPU_MAX); [ -n "$v" ] && write_node "$GPU/max_freq" "$v"
+    mn=$(bak_get GPU_MIN); [ -n "$mn" ] || mn=52225000
+    write_node "$GPU/min_freq" "$mn"
+    log "GPU 固定频率已释放"
     return 0
   fi
 
-  # 兼容回退：没有 user_freq 接口的内核仍用 min=max
-  if [ -z "$want" ] || [ "$want" = "0" ]; then
-    v=$(bak_get GPU_MAX)
-    [ -n "$v" ] && write_node "$GPU/max_freq" "$v"
-    mn=$(bak_get GPU_MIN)
-    [ -n "$mn" ] || mn=52225000
-    write_node "$GPU/min_freq" "$mn"
-    return 0
-  fi
+  # 实测：user_freq/user_valid 会被系统 GPU boost 周期性改写（208/441MHz 来回跳），
+  # 锁不住；而 min_freq=max_freq 能稳定压住（48s 观测 cur 恒定）。
+  # 顺序：先抬 max（否则 min 会被 max 回夹），再抬 min。
   write_node "$GPU/max_freq" "$want"
   write_node "$GPU/min_freq" "$want"
-  sleep 0.2
-  vmax=$(cat "$GPU/max_freq" 2>/dev/null)
-  if [ "$vmax" != "$want" ]; then
-    write_node "$GPU/max_freq" "$want"
-    sleep 0.1
+  # 顺手清掉 user_valid，避免系统 boost 与 min=max 打架
+  if [ -e "$GPU/dynamic/user_valid" ]; then
+    [ "$(cat "$GPU/dynamic/user_valid" 2>/dev/null)" = "0" ] || write_node "$GPU/dynamic/user_valid" 0
   fi
+  sleep 0.3
   vmin=$(cat "$GPU/min_freq" 2>/dev/null)
   vmax=$(cat "$GPU/max_freq" 2>/dev/null)
   vcur=$(cat "$GPU/cur_freq" 2>/dev/null)
   if [ "$vmin" = "$want" ] && [ "$vmax" = "$want" ]; then
-    log "GPU 锁定频率：${want}Hz 实际 ${vcur}Hz"
+    log "GPU 固定频率：$want Hz（min=max），当前 ${vcur}Hz"
   else
-    log "GPU 锁定未完全生效：请求 ${want} min=${vmin} max=${vmax}"
-    echo "GPU 锁定未完全生效：min=${vmin} max=${vmax}（先放宽 GPU 温控上限）"
+    log "GPU 固定频率未生效：min=${vmin} max=${vmax} cur=${vcur}"
+    echo "GPU 固定频率未生效（min=max 写入被拒）"
   fi
 }
