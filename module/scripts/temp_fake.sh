@@ -1,7 +1,11 @@
 #!/system/bin/sh
-# 温度伪装（nomount 重定向）：游戏读到 真实温度-幅度，监控软件仍读真实值
-# 刷新数据源：把每个温度节点 bind mount 到模块目录，通过 bind 路径读真实值
-# 用法：temp_fake.sh start <10|15|20|25|30> | stop | status
+# 温度伪装：只覆盖游戏真正读的那 7 个节点（与原 1.0 版一致）
+#   thermal_zone30 / 1 / 16 / 18 / 22 / 28  +  thermal_message/board_sensor_temp
+# 模式：
+#   fixed  锁定为固定温度（默认 25℃，见 TEMP_FAKE_FIXED_TEMP）—— 零守护
+#   freeze 一次性写入「真实温度 - 幅度」，之后不刷新 —— 零守护
+#   live   每 3 秒跟随真实温度刷新（需常驻守护）
+# 用法：temp_fake.sh start <幅度℃> [fixed|freeze|live] | stop | status
 MODDIR=${MODDIR:-/data/adb/modules/xring-calib}
 . "$MODDIR/scripts/lib.sh"
 
@@ -11,20 +15,27 @@ MAP="$TD/map"
 STOPF="$TD/stop"
 PIDF="$TD/pid"
 
+NODES="/sys/class/thermal/thermal_zone30/temp
+/sys/class/thermal/thermal_zone1/temp
+/sys/class/thermal/thermal_zone16/temp
+/sys/class/thermal/thermal_zone18/temp
+/sys/class/thermal/thermal_zone22/temp
+/sys/class/thermal/thermal_zone28/temp
+/sys/class/thermal/thermal_message/board_sensor_temp"
+
 kill_all_daemon() {
   for dp in $(/system/bin/ps -A -o PID,ARGS 2>/dev/null | grep -F "tf_daemon.sh" | grep -v grep | awk '{print $1}'); do
     kill "$dp" 2>/dev/null
   done
 }
 
-cleanup_all() {
+cleanup_rules() {
   if [ -f "$MAP" ]; then
     while IFS='|' read -r node bind fake; do
       [ -n "$node" ] && "$NM" rule del "$node" >/dev/null 2>&1
       [ -n "$bind" ] && umount "$bind" >/dev/null 2>&1
     done < "$MAP"
   fi
-  # 兜底：清理所有残留 bind
   for m in "$TD"/rt/*; do
     [ -e "$m" ] && umount "$m" >/dev/null 2>&1
   done
@@ -35,7 +46,7 @@ stop() {
   [ -f "$PIDF" ] && kill "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
   kill_all_daemon
   sleep 0.2
-  cleanup_all
+  cleanup_rules
   rm -rf "$TD" 2>/dev/null
   log "温度伪装已关闭"
   echo "温度伪装已关闭"
@@ -43,15 +54,16 @@ stop() {
 
 start() {
   off=${1:-0}
+  mode=${2:-${TEMP_FAKE_MODE:-freeze}}
   case "$off" in ''|*[!0-9]*) echo "幅度需为数字"; exit 2 ;; esac
-  [ "$off" -gt 0 ] || { stop; return 0; }
+  case "$mode" in fixed|freeze|live) ;; *) mode=freeze ;; esac
+  if [ "$mode" != "fixed" ] && [ "$off" -eq 0 ]; then stop; return 0; fi
 
-  # 快路径：同幅度且守护仍在刷新 -> 直接复用，避免每次切档重建 39 个挂载
-  if [ -f "$TD/offset" ] && [ "$(cat "$TD/offset" 2>/dev/null)" = "$off" ] && [ -f "$MAP" ]; then
-    beat=$(cat "$TD/heartbeat" 2>/dev/null); now=$(date +%s 2>/dev/null)
-    case "$beat$now" in *[!0-9]*) beat=0 ;; esac
-    if [ -n "$beat" ] && [ $((now - beat)) -lt 10 ] && kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; then
-      echo "温度伪装已在生效（-${off}℃），跳过重建"
+  # 快路径：同幅度同模式且规则仍在 -> 直接复用
+  if [ -f "$TD/offset" ] && [ "$(cat "$TD/offset" 2>/dev/null)" = "$off" ] \
+     && [ "$(cat "$TD/mode" 2>/dev/null)" = "$mode" ] && [ -f "$MAP" ]; then
+    if [ "$mode" = "freeze" ] || kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; then
+      echo "温度伪装已在生效（-${off}℃，$mode）"
       return 0
     fi
   fi
@@ -60,61 +72,90 @@ start() {
   [ -f "$PIDF" ] && kill "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
   kill_all_daemon
   sleep 0.2
-  cleanup_all
+  cleanup_rules
   rm -rf "$TD" 2>/dev/null
   mkdir -p "$TD/rt" 2>/dev/null
 
   : > "$MAP"
   n=0
-  add_one() {
-    node=$1; bn=$2
-    [ -e "$node" ] || return 0
-    b="$TD/rt/$bn"
-    : > "$b" 2>/dev/null
-    mount --bind "$node" "$b" 2>/dev/null || { rm -f "$b"; return 0; }
-    real=$(cat "$b" 2>/dev/null)
-    case "$real" in ''|*[!0-9-]*) umount "$b" 2>/dev/null; rm -f "$b"; return 0 ;; esac
-    f="$TD/f_$bn"
-    v=$(( real - off * 1000 )); [ "$v" -lt 0 ] && v=0
-    echo "$v" > "$f"
-    chmod 0644 "$f" 2>/dev/null
-    "$NM" rule add "$node" "$f" >/dev/null 2>&1
-    echo "$node|$b|$f" >> "$MAP"
-    n=$((n+1))
-  }
-  for z in /sys/class/thermal/thermal_zone*; do
-    add_one "$z/temp" "$(basename "$z")"
-  done
-  # 1.0 有、r 版漏掉的 meta 节点（游戏降帧判定很可能读这里）
-  add_one /sys/class/thermal/thermal_message/board_sensor_temp board_sensor_temp
-  add_one /sys/class/thermal/thermal_message/board_sensor_other_temp board_sensor_other_temp
-  add_one /sys/class/thermal/thermal_message/ambient_sensor_temp ambient_sensor_temp
+  if [ "$mode" = "fixed" ]; then
+    # 固定温度：直接写死，与真实温度无关
+    fx=${TEMP_FAKE_FIXED_TEMP:-25000}
+    case "$fx" in ''|*[!0-9]*) fx=25000 ;; esac
+    for node in $NODES; do
+      [ -e "$node" ] || continue
+      bn=$(basename "$(dirname "$node")")_$(basename "$node")
+      f="$TD/f_$bn"
+      echo "$fx" > "$f"; chmod 0644 "$f" 2>/dev/null
+      "$NM" rule add "$node" "$f" >/dev/null 2>&1
+      echo "$node||$f" >> "$MAP"
+      n=$((n+1))
+    done
+    off=0
+  elif [ "$mode" = "freeze" ]; then
+    # 先读真实值（此时还没有重定向），再写假文件，最后加重定向
+    for node in $NODES; do
+      [ -e "$node" ] || continue
+      bn=$(basename "$(dirname "$node")")_$(basename "$node")
+      real=$(cat "$node" 2>/dev/null)
+      case "$real" in ''|*[!0-9-]*) continue ;; esac
+      f="$TD/f_$bn"
+      v=$(( real - off * 1000 )); [ "$v" -lt 0 ] && v=0
+      echo "$v" > "$f"; chmod 0644 "$f" 2>/dev/null
+      "$NM" rule add "$node" "$f" >/dev/null 2>&1
+      echo "$node||$f" >> "$MAP"
+      n=$((n+1))
+    done
+  else
+    # live：bind 挂载读真实值，守护每 3 秒刷新
+    for node in $NODES; do
+      [ -e "$node" ] || continue
+      bn=$(basename "$(dirname "$node")")_$(basename "$node")
+      b="$TD/rt/$bn"
+      : > "$b" 2>/dev/null
+      mount --bind "$node" "$b" 2>/dev/null || { rm -f "$b"; continue; }
+      real=$(cat "$b" 2>/dev/null)
+      case "$real" in ''|*[!0-9-]*) umount "$b" 2>/dev/null; rm -f "$b"; continue ;; esac
+      f="$TD/f_$bn"
+      v=$(( real - off * 1000 )); [ "$v" -lt 0 ] && v=0
+      echo "$v" > "$f"; chmod 0644 "$f" 2>/dev/null
+      "$NM" rule add "$node" "$f" >/dev/null 2>&1
+      echo "$node|$b|$f" >> "$MAP"
+      n=$((n+1))
+    done
+  fi
+
   echo "$off" > "$TD/offset"
+  echo "$mode" > "$TD/mode"
   rm -f "$STOPF"
 
-  setsid /system/bin/sh "$MODDIR/scripts/tf_daemon.sh" </dev/null >/dev/null 2>&1 &
-  echo $! > "$PIDF"
-  log "温度伪装启动：-${off}℃，$n 个节点（bind 读真实值）"
-  echo "温度伪装：真实温度 - ${off}℃，$n 个节点"
+  if [ "$mode" = "live" ]; then
+    setsid /system/bin/sh "$MODDIR/scripts/tf_daemon.sh" </dev/null >/dev/null 2>&1 &
+    echo $! > "$PIDF"
+  fi
+  if [ "$mode" = "fixed" ]; then
+    log "温度伪装启动：锁定 ${fx}（0.001℃），$n 个节点"
+    echo "温度伪装：锁定 $(( fx / 1000 ))℃，$n 个节点"
+  else
+    log "温度伪装启动：-${off}℃，$n 个节点，模式 $mode"
+    echo "温度伪装：真实温度 - ${off}℃，$n 个节点（$mode）"
+  fi
 }
 
 status() {
   if [ -f "$TD/offset" ]; then
-    echo "active=yes offset=$(cat "$TD/offset")℃ nodes=$(wc -l < "$MAP" 2>/dev/null) beat=$(cat "$TD/heartbeat" 2>/dev/null)"
-    first=$(head -1 "$MAP" 2>/dev/null | cut -d'|' -f1)
-    if [ -n "$first" ]; then
-      b=$(head -1 "$MAP" | cut -d'|' -f2); f=$(head -1 "$MAP" | cut -d'|' -f3)
-      echo "sample node=$(cat "$first" 2>/dev/null) real=$(cat "$b" 2>/dev/null) fake=$(cat "$f" 2>/dev/null)"
-    fi
-    ps -A -o PID,ARGS 2>/dev/null | grep -F tf_daemon | grep -v grep | head -2
+    echo "active=yes offset=$(cat "$TD/offset")℃ mode=$(cat "$TD/mode" 2>/dev/null) nodes=$(grep -c . "$MAP" 2>/dev/null)"
+    while IFS='|' read -r node bind fake; do
+      [ -n "$fake" ] && echo "  $(basename "$(dirname "$node")")/$(basename "$node") fake=$(cat "$fake" 2>/dev/null)"
+    done < "$MAP"
   else
     echo "active=no"
   fi
 }
 
 case "${1:-status}" in
-  start) start "$2" ;;
+  start) start "$2" "$3" ;;
   stop)  stop ;;
   status) status ;;
-  *) echo "用法: temp_fake.sh start <10|15|20|25|30> | stop | status"; exit 2 ;;
+  *) echo "用法: temp_fake.sh start <10|15|20|25|30> [freeze|live] | stop | status"; exit 2 ;;
 esac
