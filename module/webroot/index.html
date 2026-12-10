@@ -129,15 +129,16 @@ select.hidden-sel{display:none}
 
 <div class="group">温度伪装</div>
 <div class="card">
-  <div class="row tap" data-sel="sel-tempfake" data-title="游戏内温度下调"><span class="k">游戏内温度下调</span>
+  <div class="row tap" data-sel="sel-tempfake" data-title="游戏内温度伪装"><span class="k">游戏内温度伪装</span>
     <span class="v pick" id="v-tempfake">关闭</span>
     <select id="sel-tempfake" class="hidden-sel">
       <option value="0">关闭</option>
-      <option value="10">10 ℃</option>
-      <option value="15">15 ℃</option>
-      <option value="20">20 ℃</option>
-      <option value="25">25 ℃</option>
-      <option value="30">30 ℃</option>
+      <option value="fixed">锁定 25℃</option>
+      <option value="10">实时 −10℃</option>
+      <option value="15">实时 −15℃</option>
+      <option value="20">实时 −20℃</option>
+      <option value="25">实时 −25℃</option>
+      <option value="30">实时 −30℃</option>
     </select>
   </div>
   <div class="note">开启后，游戏测到的温度会比实际更低，从而推迟「高温降画质」的触发时机。仅在游戏档生效，退出游戏即恢复真实温度。</div>
@@ -149,6 +150,7 @@ select.hidden-sel{display:none}
     <span class="v pick" id="v-gpu">不锁</span>
     <select id="sel-gpu" class="hidden-sel">
       <option value="0">不锁</option>
+      <option value="556800000">556 MHz</option>
       <option value="52225000">52 MHz</option>
       <option value="104450000">104 MHz</option>
       <option value="156675000">156 MHz</option>
@@ -170,6 +172,7 @@ select.hidden-sel{display:none}
     <span class="v pick" id="v-ddr">不锁</span>
     <select id="sel-ddr" class="hidden-sel">
       <option value="0">不锁</option>
+      <option value="556800000">556 MHz</option>
       <option value="2133000000">2133 MHz</option>
       <option value="2750000000">2750 MHz</option>
       <option value="3608000000">3608 MHz</option>
@@ -343,7 +346,7 @@ async function setProfile(p){
 
 async function saveGpuDdr(){
   const g=$('sel-gpu').value, d=$('sel-ddr').value, t=$('sel-tempfake').value;
-  await exec('sh '+DIR+'/scripts/ctl.sh setcfg TEMP_FAKE_OFFSET '+t);
+  await exec('sh '+DIR+'/scripts/ctl.sh tempfake '+t);
   const r=await exec('sh '+DIR+'/scripts/ctl.sh gpu '+g+' - 0 '+d);
   if(r.errno===0) toast('已保存'); else toast(msgOf(r)||'保存失败',true);
   await refresh();
