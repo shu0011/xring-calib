@@ -97,7 +97,7 @@ start_listener() {
   (
     while :; do
       _ts=$(date +"%m-%d %H:%M:%S.000")
-      logcat -b main -b events -s "$TAG":I screen_toggled:I wm_set_resumed_activity:I -T "$_ts" </dev/null 2>/dev/null | while IFS= read -r line; do
+      logcat -b main -b events -s "$TAG":I screen_toggled:I wm_set_resumed_activity:I wm_set_keyguard_shown:I -T "$_ts" </dev/null 2>/dev/null | while IFS= read -r line; do
         [ -f "$DATA/stop" ] && exit 0
         case "$line" in
           *"sendGameStatusBroadcastToAndroid, gameStatus: 1"*)
@@ -133,6 +133,14 @@ start_listener() {
             # 解锁后 Activity 恢复：若在低功耗档且已不锁屏则立即恢复
             [ -f "$DATA/screen_off.active" ] || continue
             screen_is_locked || apply_screen_state 1
+            ;;
+          *"wm_set_keyguard_shown"*)
+            # 钥匙屏真正隐藏（解锁完成）：补一次恢复，解决 wm_set_resumed_activity 早到的时序竞争
+            [ -f "$DATA/screen_off.active" ] || continue
+            if ! screen_is_locked; then
+              log "解锁事件（keyguard 结束）"
+              sh "$MODDIR/scripts/screen_off.sh" exit >/dev/null 2>&1
+            fi
             ;;
         esac
       done
