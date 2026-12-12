@@ -8,11 +8,6 @@ G=/sys/devices/platform/gpufreq/devfreq/gpufreq
 WANTF="$D/gpu_lock.want"
 STOPF="$D/gpu_lock.stop"
 
-# 自去重：只保留最早实例
-for _p in $(/system/bin/ps -A -o PID,ARGS 2>/dev/null | grep -F "gpu_lock_daemon.sh" | grep -v grep | awk '{print $1}'); do
-  [ "$_p" != "$$" ] && [ "$_p" -lt "$$" ] && kill "$_p" 2>/dev/null
-done
-
 [ -f "$WANTF" ] || exit 0
 while [ ! -f "$STOPF" ] && [ -f "$WANTF" ]; do
   read want < "$WANTF" 2>/dev/null
