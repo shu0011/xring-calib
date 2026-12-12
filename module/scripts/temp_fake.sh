@@ -1,6 +1,6 @@
 #!/system/bin/sh
-# 温度伪装：只覆盖游戏真正读的那 7 个节点（与原 1.0 版一致）
-#   thermal_zone30 / 1 / 16 / 18 / 22 / 28  +  thermal_message/board_sensor_temp
+# 温度伪装：只覆盖游戏真正读的那一个节点 thermal_message/board_sensor_temp
+# 其余温区一律不碰，保持真实温度供系统温控与状态页读取
 # 模式：
 #   fixed  锁定为固定温度（默认 25℃，见 TEMP_FAKE_FIXED_TEMP）—— 零守护
 #   freeze 一次性写入「真实温度 - 幅度」，之后不刷新 —— 零守护
@@ -8,6 +8,7 @@
 # 用法：temp_fake.sh start <幅度℃> [fixed|freeze|live] | stop | status
 MODDIR=${MODDIR:-/data/adb/modules/xring-calib}
 . "$MODDIR/scripts/lib.sh"
+load_config   # 必须先加载配置，否则 TEMP_FAKE_NODE 读不到
 
 NM=$(command -v nm 2>/dev/null); [ -n "$NM" ] || NM=/data/adb/ksu/bin/nm
 TD="$DATA/tempfake"
@@ -15,13 +16,24 @@ MAP="$TD/map"
 STOPF="$TD/stop"
 PIDF="$TD/pid"
 
-NODES="/sys/class/thermal/thermal_zone30/temp
-/sys/class/thermal/thermal_zone1/temp
-/sys/class/thermal/thermal_zone16/temp
-/sys/class/thermal/thermal_zone18/temp
-/sys/class/thermal/thermal_zone22/temp
-/sys/class/thermal/thermal_zone28/temp
-/sys/class/thermal/thermal_message/board_sensor_temp"
+# 只伪装游戏真正读的那一个节点：thermal_message/board_sensor_temp（板温）
+# 历史证明：12-09 版伪装了全部 39 个 thermal_zone 却唯独漏了这个，温控完全不生效
+NODES="/sys/class/thermal/thermal_message/board_sensor_temp"
+
+# 取所有 CPU 温区的最高温度（0.001℃），作为伪装的基准
+cpu_peak_temp() {
+  _mx=0
+  for _z in /sys/class/thermal/thermal_zone*; do
+    _t=$(cat "$_z/type" 2>/dev/null)
+    case "$_t" in cpu-*|cpu_*) ;;
+      *) continue ;;
+    esac
+    _v=$(cat "$_z/temp" 2>/dev/null)
+    case "$_v" in ''|*[!0-9-]*) continue ;; esac
+    [ "$_v" -gt "$_mx" ] 2>/dev/null && _mx=$_v
+  done
+  echo "$_mx"
+}
 
 kill_all_daemon() {
   for dp in $(/system/bin/ps -A -o PID,ARGS 2>/dev/null | grep -F "tf_daemon.sh" | grep -v grep | awk '{print $1}'); do
@@ -59,15 +71,6 @@ start() {
   case "$mode" in fixed|freeze|live) ;; *) mode=freeze ;; esac
   if [ "$mode" != "fixed" ] && [ "$off" -eq 0 ]; then stop; return 0; fi
 
-  # 快路径：同幅度同模式且规则仍在 -> 直接复用
-  if [ -f "$TD/offset" ] && [ "$(cat "$TD/offset" 2>/dev/null)" = "$off" ] \
-     && [ "$(cat "$TD/mode" 2>/dev/null)" = "$mode" ] && [ -f "$MAP" ]; then
-    if [ "$mode" = "freeze" ] || kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null; then
-      echo "温度伪装已在生效（-${off}℃，$mode）"
-      return 0
-    fi
-  fi
-
   touch "$STOPF" 2>/dev/null
   [ -f "$PIDF" ] && kill "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
   kill_all_daemon
@@ -97,7 +100,9 @@ start() {
     for node in $NODES; do
       [ -e "$node" ] || continue
       bn=$(basename "$(dirname "$node")")_$(basename "$node")
-      real=$(cat "$node" 2>/dev/null)
+      # 基准取最高 CPU 温度，而不是被伪装节点自身的值
+      real=$(cpu_peak_temp)
+      case "$real" in ''|0|*[!0-9-]*) real=$(cat "$node" 2>/dev/null) ;; esac
       case "$real" in ''|*[!0-9-]*) continue ;; esac
       f="$TD/f_$bn"
       v=$(( real - off * 1000 )); [ "$v" -lt 0 ] && v=0
@@ -114,7 +119,8 @@ start() {
       b="$TD/rt/$bn"
       : > "$b" 2>/dev/null
       mount --bind "$node" "$b" 2>/dev/null || { rm -f "$b"; continue; }
-      real=$(cat "$b" 2>/dev/null)
+      real=$(cpu_peak_temp)
+      case "$real" in ''|0|*[!0-9-]*) real=$(cat "$b" 2>/dev/null) ;; esac
       case "$real" in ''|*[!0-9-]*) umount "$b" 2>/dev/null; rm -f "$b"; continue ;; esac
       f="$TD/f_$bn"
       v=$(( real - off * 1000 )); [ "$v" -lt 0 ] && v=0
