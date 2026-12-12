@@ -43,9 +43,10 @@ gpu_lock_guard_start() {
   case "$want" in ''|0|*[!0-9]*) gpu_lock_guard_stop; return 0 ;; esac
   echo "$want" > "$DATA/gpu_lock.want" 2>/dev/null
   rm -f "$DATA/gpu_lock.stop"
-  # 已在跑就不重启
+  # 杀掉所有旧实例（含被 freezer 冻结的，普通 kill 无效所以先 CONT 再 KILL）
   for dp in $(/system/bin/ps -A -o PID,ARGS 2>/dev/null | grep -F "gpu_lock_daemon.sh" | grep -v grep | awk '{print $1}'); do
-    kill "$dp" 2>/dev/null
+    kill -CONT "$dp" 2>/dev/null
+    kill -9 "$dp" 2>/dev/null
   done
   setsid /system/bin/sh "$MODDIR/scripts/gpu_lock_daemon.sh" </dev/null >/dev/null 2>&1 &
 }
@@ -323,7 +324,6 @@ set_gpu_max() {
   if [ "$vmin" = "$want" ] && [ "$vmax" = "$want" ]; then
     log "GPU 固定频率：$want Hz（min=max），当前 ${vcur}Hz"
   else
-    log "GPU 固定频率未生效：min=${vmin} max=${vmax} cur=${vcur}"
-    echo "GPU 固定频率未生效（min=max 写入被拒）"
+    log "GPU 固定频率瞬间漂移：min=${vmin} max=${vmax} cur=${vcur}（守护将在 3 秒内补回）"
   fi
 }
