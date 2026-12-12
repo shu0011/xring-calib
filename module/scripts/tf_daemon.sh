@@ -1,21 +1,43 @@
 #!/system/bin/sh
 # 温度伪装刷新守护（仅 live 模式使用）
-# 从 bind 路径读真实温度，写入假文件；用 shell 内建 read/printf，避免 fork
+# 基准取所有 CPU 温区的最高温度（0.001℃），减幅度后写入假文件。
+# 每个温区用 bind 读真实值（绕过 nomount 重定向），避免读回自己写的假值。
 TD=/data/adb/xring-calib/tempfake
 MAP="$TD/map"
 OFF=$(cat "$TD/offset" 2>/dev/null)
 case "$OFF" in ''|*[!0-9]*) exit 0 ;; esac
 [ -f "$MAP" ] || exit 0
 
+# 取最高 CPU 温度：优先走各温区的 bind 路径（若有），否则走原路径
+cpu_peak() {
+  _mx=0
+  for _z in /sys/class/thermal/thermal_zone*; do
+    _t=$(cat "$_z/type" 2>/dev/null)
+    case "$_t" in cpu-*|cpu_*) ;; *) continue ;; esac
+    _b="$TD/rt/$(basename $_z)"
+    if [ -r "$_b" ]; then
+      read _v < "$_b" 2>/dev/null
+    else
+      read _v < "$_z/temp" 2>/dev/null
+    fi
+    case "$_v" in ''|*[!0-9-]*) continue ;; esac
+    [ "$_v" -gt "$_mx" ] 2>/dev/null && _mx=$_v
+  done
+  echo "$_mx"
+}
+
 while [ ! -f "$TD/stop" ] && [ -f "$TD/offset" ]; do
-  while IFS='|' read -r node bind fake; do
-    [ -n "$bind" ] || continue
-    read real < "$bind" 2>/dev/null
-    case "$real" in ''|*[!0-9-]*) continue ;; esac
-    v=$(( real - OFF * 1000 ))
+  peak=$(cpu_peak)
+  case "$peak" in ''|0|*[!0-9-]*) peak=0 ;; esac
+  if [ "$peak" -gt 0 ] 2>/dev/null; then
+    v=$(( peak - OFF * 1000 ))
     [ "$v" -lt 0 ] && v=0
-    printf '%s' "$v" > "$fake" 2>/dev/null
-  done < "$MAP"
+    # 写入 map 里所有假文件（当前只有 board_sensor_temp 一个）
+    while IFS='|' read -r node bind fake; do
+      [ -n "$fake" ] || continue
+      printf '%s' "$v" > "$fake" 2>/dev/null
+    done < "$MAP"
+  fi
   date +%s > "$TD/heartbeat" 2>/dev/null
   sleep 3
 done
