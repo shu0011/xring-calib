@@ -150,7 +150,6 @@ select.hidden-sel{display:none}
     <span class="v pick" id="v-gpu">不锁</span>
     <select id="sel-gpu" class="hidden-sel">
       <option value="0">不锁</option>
-      <option value="556800000">556 MHz</option>
       <option value="52225000">52 MHz</option>
       <option value="104450000">104 MHz</option>
       <option value="156675000">156 MHz</option>
@@ -172,7 +171,6 @@ select.hidden-sel{display:none}
     <span class="v pick" id="v-ddr">不锁</span>
     <select id="sel-ddr" class="hidden-sel">
       <option value="0">不锁</option>
-      <option value="556800000">556 MHz</option>
       <option value="2133000000">2133 MHz</option>
       <option value="2750000000">2750 MHz</option>
       <option value="3608000000">3608 MHz</option>
@@ -313,8 +311,10 @@ async function refresh(){
   $('s-cpuset').textContent=(s.cpuset_bg||'—')+' / '+(s.cpuset_fg||'—');
   $('s-gpu').textContent=(s.gpu_cur||0)+' / '+(s.gpu_max||0)+' MHz';
   $('s-ddr').textContent=(s.ddr_cur||0)+' MHz · '+(s.ddr_gov||'—');
-  $('s-temp').textContent=s.temp?(s.temp/1000).toFixed(1)+' °C':'—';
-  $('s-gputemp').textContent=s.gpu_temp?(s.gpu_temp/1000).toFixed(1)+' °C':'—';
+  const fmtT=function(real,fake){ if(!real) return '—';
+    return (real/1000).toFixed(1)+(fake&&fake!==real?' / '+(fake/1000).toFixed(1):'')+' °C'; };
+  $('s-temp').textContent=fmtT(s.temp,s.temp_game);
+  $('s-gputemp').textContent=fmtT(s.gpu_temp,s.gpu_temp_game);
   $('s-gpuprof').textContent=(s.gpu_prof_limit||'—')+' MHz · 降频阈'+((s.gpu_trip?Math.round(s.gpu_trip/1000):'—')+'℃');
   $('s-thermal').textContent={off:'原厂',safe:'保守',aggr:'激进'}[s.cfg_thermal]||'—';
   live.textContent='已连接'; live.className='badge ok';
