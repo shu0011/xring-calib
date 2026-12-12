@@ -123,6 +123,30 @@ case "${1:-status}" in
       [ "$v" -gt "$gpu_max" ] 2>/dev/null && gpu_max=$v
     done
     [ "$have_gpu" = "1" ] && echo "gpu_temp=$gpu_max"
+
+    # 游戏实际读到的温度（fake 文件）—— nomount 只重定向 7 个节点，
+    # 上面取的是所有温区最大值，可能被未伪装的高温区盖过，所以单列出来。
+    TF=$DATA/tempfake
+    if [ -f "$TF/map" ]; then
+      fake_cpu=0; fake_gpu=0
+      while IFS='|' read -r node bind fake; do
+        [ -n "$fake" ] || continue
+        v=$(cat "$fake" 2>/dev/null)
+        case "$v" in ''|*[!0-9-]*) continue ;; esac
+        case "$node" in
+          *thermal_message/board_sensor_temp) [ "$v" -gt "$fake_cpu" ] 2>/dev/null && fake_cpu=$v ;;
+          *thermal_zone*)
+            t=$(cat "$(dirname "$node")/type" 2>/dev/null)
+            case "$t" in
+              gpu*) [ "$v" -gt "$fake_gpu" ] 2>/dev/null && fake_gpu=$v ;;
+              *)    [ "$v" -gt "$fake_cpu" ] 2>/dev/null && fake_cpu=$v ;;
+            esac
+            ;;
+        esac
+      done < "$TF/map"
+      [ "$fake_cpu" -gt 0 ] 2>/dev/null && echo "temp_game=$fake_cpu"
+      [ "$fake_gpu" -gt 0 ] 2>/dev/null && echo "gpu_temp_game=$fake_gpu"
+    fi
     echo "cfg_gpu_max=${GAME_GPU_MAX:-0}"
     echo "cfg_ddr=${GAME_DDR_FREQ:-0}"
     if [ "${TEMP_FAKE_MODE:-freeze}" = "fixed" ]; then
