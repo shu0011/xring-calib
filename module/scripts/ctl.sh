@@ -124,8 +124,8 @@ case "${1:-status}" in
     done
     [ "$have_gpu" = "1" ] && echo "gpu_temp=$gpu_max"
 
-    # 游戏实际读到的温度（fake 文件）—— nomount 只重定向 7 个节点，
-    # 上面取的是所有温区最大值，可能被未伪装的高温区盖过，所以单列出来。
+    # 游戏实际读到的温度（fake 文件）—— nomount 只重定向 board_sensor_temp，
+    # 上面取的是所有温区最大值（真实温度），所以把游戏看到的单列出来。
     TF=$DATA/tempfake
     if [ -f "$TF/map" ]; then
       fake_cpu=0; fake_gpu=0
