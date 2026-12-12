@@ -60,32 +60,19 @@ exit_() {
   # 只在确实进过锁屏档时才恢复，避免每次解锁都做无谓写入
   [ -f "$DATA/screen_off.active" ] || return 0
   t=$(resolve_target)
-  lock
-  log "解锁 -> 恢复档位 $t"
-  # 把 scene 也恢复成锁屏前的值：否则锁屏期间被 gameStatus:2 改写后，
-  # 这里虽按记忆恢复了档位，scene 却还是 daily，下一次 settle 又会改回日常。
+
+  # 恢复 scene 为锁屏前的场景：否则锁屏期间被 gameStatus:2 改写后，
+  # 虽然恢复了档位，scene 却还是 daily，下一次 settle 又会改回日常。
   if [ -f "$DATA/scene_at_lock" ]; then
     cat "$DATA/scene_at_lock" > "$DATA/scene" 2>/dev/null
   fi
-  case "$t" in
-    game) _p4=${GAME_P4_MAX:-0}; _x=${GAME_X925_MAX_CPUS:-2} ;;
-    *)    _p4=${DAILY_P4_MAX:-0}; _x=${DAILY_X925_MAX_CPUS:-1} ;;
-  esac
-  if [ -n "$_p4" ] && [ "$_p4" != "0" ]; then
-    _f=$(cap_target 4 "$_p4")
-    write_node "$CPUFREQ/policy4/scaling_max_freq" "$_f"
-    echo "$_f" > "$DATA/p4_cap_written" 2>/dev/null
-  fi
-  if [ -e "$CPU8_CTL/max_cpus" ]; then
-    write_node "$CPU8_CTL/enable" 1
-    write_node "$CPU8_CTL/max_cpus" "$_x"
-  fi
-  # 显式拉回在线：只恢复 max_cpus 时 core_ctl 不会点亮已下线的核
-  x925_sync_online "$_x"
-  sh "$MODDIR/scripts/affinity.sh" apply "$t" >/dev/null 2>&1
-  sh "$MODDIR/scripts/boost.sh" apply "$t" >/dev/null 2>&1
   rm -f "$DATA/screen_off.active" "$DATA/scene_at_lock" 2>/dev/null
-  unlock
+
+  # 走与"进入游戏"完全相同的完整应用流程：
+  # apply.sh 会写 P4/X925/GPU/温控/温度伪装，并重启 GPU 锁频守护
+  # （旧的守护在锁屏期间会被系统 freezer 冻结，必须重启才能继续补写）。
+  log "解锁 -> 完整应用档位 $t"
+  sh "$MODDIR/scripts/apply.sh" "$t"
 }
 
 case "${1:-}" in
