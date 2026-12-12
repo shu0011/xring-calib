@@ -7,7 +7,11 @@ load_config
 resolve_target() {
   t=$PROFILE
   if [ "$t" = "auto" ]; then
-    s=$(cat "$DATA/scene" 2>/dev/null)
+    # 优先用进锁屏那一刻的场景：锁屏期间可能收到 gameStatus:2 把 scene 改成 daily，
+    # 直接用当前 scene 会导致解锁先落日常、随后游戏事件再把它切回游戏（闪一下）。
+    s=""
+    [ -f "$DATA/scene_at_lock" ] && s=$(cat "$DATA/scene_at_lock" 2>/dev/null)
+    [ -n "$s" ] || s=$(cat "$DATA/scene" 2>/dev/null)
     case "$s" in game) t=game ;; *) t=daily ;; esac
   fi
   case "$t" in daily|game) ;; *) t=daily ;; esac
@@ -20,6 +24,8 @@ enter() {
   backup_once
   backup_migrate
   lock
+  # 记下进锁屏时的场景，解锁时据此恢复，避免被锁屏期间的事件改写
+  cat "$DATA/scene" > "$DATA/scene_at_lock" 2>/dev/null
   log "锁屏 -> 低功耗档"
   # P4 上限默认不动（0），避免后台下载/更新变慢
   lo=${SCREEN_OFF_P4_MAX:-0}
@@ -56,6 +62,11 @@ exit_() {
   t=$(resolve_target)
   lock
   log "解锁 -> 恢复档位 $t"
+  # 把 scene 也恢复成锁屏前的值：否则锁屏期间被 gameStatus:2 改写后，
+  # 这里虽按记忆恢复了档位，scene 却还是 daily，下一次 settle 又会改回日常。
+  if [ -f "$DATA/scene_at_lock" ]; then
+    cat "$DATA/scene_at_lock" > "$DATA/scene" 2>/dev/null
+  fi
   case "$t" in
     game) _p4=${GAME_P4_MAX:-0}; _x=${GAME_X925_MAX_CPUS:-2} ;;
     *)    _p4=${DAILY_P4_MAX:-0}; _x=${DAILY_X925_MAX_CPUS:-1} ;;
@@ -73,7 +84,7 @@ exit_() {
   x925_sync_online "$_x"
   sh "$MODDIR/scripts/affinity.sh" apply "$t" >/dev/null 2>&1
   sh "$MODDIR/scripts/boost.sh" apply "$t" >/dev/null 2>&1
-  rm -f "$DATA/screen_off.active" 2>/dev/null
+  rm -f "$DATA/screen_off.active" "$DATA/scene_at_lock" 2>/dev/null
   unlock
 }
 
