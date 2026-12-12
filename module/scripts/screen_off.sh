@@ -52,6 +52,30 @@ enter() {
     sh "$MODDIR/scripts/affinity.sh" screen_off >/dev/null 2>&1
   fi
   sh "$MODDIR/scripts/boost.sh" screen_off >/dev/null 2>&1
+
+  # 锁屏期间释放 GPU 锁频：睡梦中被压在最高频纯耗电，且长期锁定更不稳定。
+  # 解锁走 exit_ -> apply.sh，会按档位重新上锁，无需手工恢复。
+  if [ "${SCREEN_OFF_RELEASE_GPU:-1}" = "1" ]; then
+    _gw=""; read _gw < "$DATA/gpu_lock.want" 2>/dev/null
+    case "$_gw" in
+      ''|0|*[!0-9]*) ;;   # 本来就没锁，跳过
+      *)
+        set_gpu_max 0
+        gpu_lock_guard_stop
+        log "锁屏 -> 已释放 GPU 锁频（原 ${_gw}）"
+        ;;
+    esac
+  fi
+
+  # 同理释放 DDR 锁频：锁屏期间固定高频纯耗电，解锁由 apply 按档位重锁
+  if [ "${SCREEN_OFF_RELEASE_DDR:-1}" = "1" ] && [ -e "$DDR/governor" ]; then
+    read _dg < "$DDR/governor" 2>/dev/null
+    if [ "$_dg" = "userspace" ]; then
+      lock_ddr 0
+      log "锁屏 -> 已释放 DDR 锁频"
+    fi
+  fi
+
   echo 1 > "$DATA/screen_off.active" 2>/dev/null
   unlock
 }

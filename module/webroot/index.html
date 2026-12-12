@@ -64,10 +64,22 @@ pre{background:var(--bg);border-radius:12px;padding:12px;margin:16px;
 /* ---- MIUI 风格选择器 ---- */
 .row.tap{cursor:pointer}
 .row.tap:active{background:var(--seg)}
-.v.pick{color:var(--accent);font-weight:500;display:flex;align-items:center;gap:4px}
-.v.pick::after{content:"";width:6px;height:6px;border-right:1.5px solid var(--sub);
-  border-bottom:1.5px solid var(--sub);transform:rotate(-45deg);margin-top:-3px;opacity:.7}
+.v.pick{color:var(--accent);font-weight:500;display:flex;align-items:center;gap:5px;
+  overflow:visible;text-overflow:clip}
+.v.pick .vt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.v.pick .chev{flex:0 0 auto;display:block;width:7px;height:7px;
+  border-right:1.5px solid var(--sub);border-bottom:1.5px solid var(--sub);
+  transform:rotate(-45deg);margin-top:-2px;opacity:.7}
 select.hidden-sel{display:none}
+.row.disabled{opacity:.35;pointer-events:none}
+/* 开关 */
+.sw{position:relative;display:inline-block;width:46px;height:28px;flex:0 0 auto}
+.sw input{display:none}
+.sw .knob{position:absolute;inset:0;border-radius:14px;background:var(--seg);transition:background .18s}
+.sw .knob::after{content:"";position:absolute;width:24px;height:24px;left:2px;top:2px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.22);transition:transform .18s}
+.sw input:checked+.knob{background:var(--accent)}
+.sw input:checked+.knob::after{transform:translateX(18px)}
 .sheet-wrap{position:fixed;inset:0;z-index:60;display:none}
 .sheet-wrap.on{display:block}
 .sheet-bg{position:absolute;inset:0;background:rgba(0,0,0,.35);opacity:0;transition:.22s}
@@ -109,12 +121,13 @@ select.hidden-sel{display:none}
   <div class="row"><span class="k">大核 P4 当前 / 上限</span><span class="v" id="s-p4">—</span></div>
   <div class="row"><span class="k">超大核 X925</span><span class="v" id="s-x925">—</span></div>
   <div class="row"><span class="k">cpuset 后台 / 前台</span><span class="v" id="s-cpuset">—</span></div>
+  <div class="row" id="row-curgame" style="display:none"><span class="k">当前游戏</span><span class="v" id="s-curgame">—</span></div>
   <div class="row"><span class="k">GPU 当前 / 上限</span><span class="v" id="s-gpu">—</span></div>
   <div class="row"><span class="k">内存</span><span class="v" id="s-ddr">—</span></div>
   <div class="row"><span class="k">CPU 温度</span><span class="v" id="s-temp">—</span></div>
   <div class="row"><span class="k">GPU 温度</span><span class="v" id="s-gputemp">—</span></div>
-  <div class="row"><span class="k">GPU 上限 / 降频阈值</span><span class="v" id="s-gpuprof">—</span></div>
-  <div class="row"><span class="k">温控覆盖</span><span class="v" id="s-thermal">—</span></div>
+  <div class="row"><span class="k">电池温度</span><span class="v" id="s-battemp">—</span></div>
+  <div class="row"><span class="k">GPU/CPU 降频阈值</span><span class="v" id="s-gpuprof">—</span></div>
 </div>
 
 <div class="group">运行模式</div>
@@ -127,10 +140,10 @@ select.hidden-sel{display:none}
   <div class="note" id="p-note">自动档跟随游戏事件切换。日常与游戏档都会把后台任务限制在小核、前台限制在 P4，X925 只留给顶层应用。锁屏后进入低功耗档，解锁自动恢复。</div>
 </div>
 
-<div class="group">温度伪装</div>
+<div class="group">游戏选项</div>
 <div class="card">
   <div class="row tap" data-sel="sel-tempfake" data-title="游戏内温度伪装"><span class="k">游戏内温度伪装</span>
-    <span class="v pick" id="v-tempfake">关闭</span>
+    <span class="v pick" id="v-tempfake"><span class="vt">关闭</span><i class="chev"></i></span>
     <select id="sel-tempfake" class="hidden-sel">
       <option value="0">关闭</option>
       <option value="fixed">锁定 25℃</option>
@@ -141,15 +154,12 @@ select.hidden-sel{display:none}
       <option value="30">实时 −30℃</option>
     </select>
   </div>
-  <div class="note">开启后，游戏测到的温度会比实际更低，从而推迟「高温降画质」的触发时机。仅在游戏档生效，退出游戏即恢复真实温度。</div>
-</div>
+  <div class="note">仅伪装board_sensor_temp节点温度。</div>
 
-<div class="group">游戏时 GPU / 内存</div>
-<div class="card">
-  <div class="row tap" data-sel="sel-gpu" data-title="GPU 恒定频率"><span class="k">GPU 恒定频率</span>
-    <span class="v pick" id="v-gpu">不锁</span>
+  <div class="row tap" data-sel="sel-gpu" data-title="GPU频率"><span class="k">GPU频率</span>
+    <span class="v pick" id="v-gpu"><span class="vt">动态</span><i class="chev"></i></span>
     <select id="sel-gpu" class="hidden-sel">
-      <option value="0">不锁</option>
+      <option value="0">动态</option>
       <option value="52225000">52 MHz</option>
       <option value="104450000">104 MHz</option>
       <option value="156675000">156 MHz</option>
@@ -167,10 +177,11 @@ select.hidden-sel{display:none}
       <option value="1392000000">1392 MHz</option>
     </select>
   </div>
+
   <div class="row tap" data-sel="sel-ddr" data-title="内存频率"><span class="k">内存频率</span>
-    <span class="v pick" id="v-ddr">不锁</span>
+    <span class="v pick" id="v-ddr"><span class="vt">动态</span><i class="chev"></i></span>
     <select id="sel-ddr" class="hidden-sel">
-      <option value="0">不锁</option>
+      <option value="0">动态</option>
       <option value="2133000000">2133 MHz</option>
       <option value="2750000000">2750 MHz</option>
       <option value="3608000000">3608 MHz</option>
@@ -181,22 +192,31 @@ select.hidden-sel{display:none}
       <option value="9600000000">9600 MHz</option>
     </select>
   </div>
-  <div class="note">档位取自本机 GPU 全部硬件频率。选定后固定在该频率运行，不随负载浮动；频率上限仍由档位温控自动控制。选「不锁」交给系统按负载调频。</div>
+  <div class="row" id="row-gametempall"><span class="k">伪装所有温度节点</span>
+    <label class="sw"><input type="checkbox" id="sw-gametempall"><span class="knob"></span></label>
+  </div>
+</div>
+
+<div class="group">其他选项</div>
+<div class="card">
+  <div class="row"><span class="k">日常温度伪装</span>
+    <label class="sw"><input type="checkbox" id="sw-dailytemp"><span class="knob"></span></label>
+  </div>
+  <div class="note">开启后会在日常模式伪装所有可伪装的温度节点至固定25度。</div>
+
+  <div class="row"><span class="k">恢复官方调度</span>
+    <label class="sw"><input type="checkbox" id="sw-official"><span class="knob"></span></label>
+  </div>
+  <div class="note">恢复成官方调度，可与日常温度伪装同时生效。</div>
 </div>
 
 <div class="group">维护</div>
 <div class="card">
   <div class="btns">
-    <button class="btn primary" id="btn-apply">重新应用当前档位</button>
-    <button class="btn danger" id="btn-restore">还原官方设置</button>
-    <button class="btn" id="btn-diag">环境诊断</button>
     <button class="btn" id="btn-log">查看运行日志</button>
   </div>
   <pre id="out" style="display:none"></pre>
 </div>
-
-<div class="group">诊断信息（界面异常请截图这部分）</div>
-<div class="card"><pre id="diag">检测中…</pre></div>
 
 <div class="sheet-wrap" id="sheet">
   <div class="sheet-bg" id="sheet-bg"></div>
@@ -215,7 +235,7 @@ const DIR='/data/adb/modules/xring-calib';
 const $=id=>document.getElementById(id);
 let toastTimer=null, MODE=null;
 
-function dlog(s){ const d=$('diag'); d.textContent += (d.textContent?'\n':'') + s; }
+function dlog(s){ const d=$('diag'); if(!d) return; d.textContent += (d.textContent?'\n':'') + s; }
 
 function toast(msg,bad){
   const t=$('toast'); t.textContent=msg;
@@ -276,7 +296,7 @@ function parseKV(txt){
 function msgOf(r){ return (r&&(r.err||r.out))||''; }
 
 async function diag(){
-  const d=$('diag'); d.textContent='';
+  const d=$('diag'); if(!d) return; d.textContent='';
   dlog('UA: '+navigator.userAgent.slice(0,90));
   dlog('typeof ksu = '+typeof ksu);
   if(typeof ksu!=='undefined'&&ksu){
@@ -311,20 +331,42 @@ async function refresh(){
   $('s-cpuset').textContent=(s.cpuset_bg||'—')+' / '+(s.cpuset_fg||'—');
   $('s-gpu').textContent=(s.gpu_cur||0)+' / '+(s.gpu_max||0)+' MHz';
   $('s-ddr').textContent=(s.ddr_cur||0)+' MHz · '+(s.ddr_gov||'—');
+  // 只要存在伪装值就显示两段（即使与真实值相同，例如都恰好 25.0℃）
   const fmtT=function(real,fake){ if(!real) return '—';
-    return (real/1000).toFixed(1)+(fake&&fake!==real?' / '+(fake/1000).toFixed(1):'')+' °C'; };
+    var _hasFake = (fake!==undefined && fake!==null && fake!=='');
+    return (real/1000).toFixed(1)+(_hasFake?' / '+(fake/1000).toFixed(1):'')+' °C'; };
   $('s-temp').textContent=fmtT(s.temp,s.temp_game);
   $('s-gputemp').textContent=fmtT(s.gpu_temp,s.gpu_temp_game);
-  $('s-gpuprof').textContent=(s.gpu_prof_limit||'—')+' MHz · 降频阈'+((s.gpu_trip?Math.round(s.gpu_trip/1000):'—')+'℃');
-  $('s-thermal').textContent={off:'原厂',safe:'保守',aggr:'激进'}[s.cfg_thermal]||'—';
+  if(!s.battery_temp){ $('s-battemp').textContent='—'; }
+  else {
+    var _b=(s.battery_temp/10).toFixed(1);
+    if(s.battery_temp_game!==undefined && s.battery_temp_game!==null && s.battery_temp_game!==''){ _b+=' / '+(s.battery_temp_game/10).toFixed(1); }
+    $('s-battemp').textContent=_b+' °C';
+  }
+  $('s-gpuprof').textContent='GPU '+(s.gpu_trip?Math.round(s.gpu_trip/1000):'—')+'℃ / CPU '+(s.cpu_trip?Math.round(s.cpu_trip/1000):'—')+'℃';
+  if(s.cur_game){
+    $('row-curgame').style.display='';
+    $('s-curgame').textContent=s.cur_game.split('.').pop()+(s.game_memo==='1'?'（已记忆）':'（未记忆）');
+  } else { $('row-curgame').style.display='none'; }
   live.textContent='已连接'; live.className='badge ok';
   if(s.mode==='off'){ live.textContent='已还原 · 暂停'; live.className='badge warn'; }
   if(s.conflict&&s.conflict!=='none'){ live.textContent='冲突:'+s.conflict; live.className='badge warn'; }
   document.querySelectorAll('.seg button').forEach(function(b){ b.classList.toggle('on',b.dataset.p===(s.mode||'auto')); });
-  if(s.cfg_gpu_max!==undefined) $('sel-gpu').value=s.cfg_gpu_max;
-  if(s.temp_fake!==undefined) $('sel-tempfake').value=s.temp_fake;
-  if(s.cfg_ddr!==undefined) $('sel-ddr').value=s.cfg_ddr;
-  syncPickLabels();
+  // 保存待处理/执行中时，不要用服务端旧值覆盖用户刚选的值（否则会“中途跳回原值”）
+  if(!uiDirty){
+    if(s.cfg_gpu_max!==undefined) $('sel-gpu').value=s.cfg_gpu_max;
+    if(s.temp_fake!==undefined) $('sel-tempfake').value=s.temp_fake;
+    if(s.cfg_ddr!==undefined) $('sel-ddr').value=s.cfg_ddr;
+    syncPickLabels();
+  }
+  if(s.daily_temp_fake!==undefined) $('sw-dailytemp').checked=(s.daily_temp_fake==='1'||s.daily_temp_fake===1);
+  if(s.official!==undefined) $('sw-official').checked=(s.official==='1'||s.official===1);
+  if(s.game_temp_all!==undefined) $('sw-gametempall').checked=(s.game_temp_all==='1'||s.game_temp_all===1);
+  // “所有节点”是游戏内温度伪装的扩展：伪装关闭时不可选
+  var _fOn = $('sel-tempfake').value !== '0';
+  // 伪装关闭时保持可见，但不可选择
+  $('row-gametempall').classList.toggle('disabled', !_fOn);
+  $('sw-gametempall').disabled = !_fOn;
 }
 
 async function setProfile(p){
@@ -344,12 +386,29 @@ async function setProfile(p){
   finally{ document.querySelectorAll('.seg button').forEach(function(b){ b.disabled=false; }); }
 }
 
-async function saveGpuDdr(){
-  const g=$('sel-gpu').value, d=$('sel-ddr').value, t=$('sel-tempfake').value;
-  await exec('sh '+DIR+'/scripts/ctl.sh tempfake '+t);
-  const r=await exec('sh '+DIR+'/scripts/ctl.sh gpu '+g+' - 0 '+d);
-  if(r.errno===0) toast('已保存'); else toast(msgOf(r)||'保存失败',true);
-  await refresh();
+// 每个选择器只提交自己那一项，串行执行：保证每次提交都生效，且后提交不覆盖先提交。
+// 关键：不再"改一个值却提交三项"，因此不存在中间值。
+let qChain=Promise.resolve(), qLeft=0, uiDirty=false;
+function submitChange(selId, val){
+  let cmd;
+  if(selId==='sel-tempfake')      cmd='tempfake '+val;
+  else if(selId==='sel-gpu')      cmd='setgpu '+val;
+  else if(selId==='sel-ddr')      cmd='setddr '+val;
+  else return;
+  uiDirty=true; qLeft++;
+  qChain=qChain.then(async function(){
+    let ok=true;
+    try{
+      const r=await exec('sh '+DIR+'/scripts/ctl.sh '+cmd);
+      if(r.errno!==0){ ok=false; toast(msgOf(r)||'保存失败',true); }
+    }catch(e){ ok=false; toast('异常:'+e,true); }
+    qLeft--;
+    if(qLeft===0){
+      if(ok) toast('已保存');
+      uiDirty=false;
+      await refresh();
+    }
+  });
 }
 
 async function showOut(cmd,bad){
@@ -377,7 +436,10 @@ function syncPickLabels(){
     const sel=$(pair[0]), lab=$(pair[1]);
     if(!sel||!lab) return;
     const op=sel.options[sel.selectedIndex];
-    lab.textContent = op ? op.textContent : '—';
+    const txt = op ? op.textContent : '—';
+    const inner = lab.querySelector('.vt');
+    if(inner) inner.textContent = txt;   // 只改内层文本，箭头元素保留
+    else lab.textContent = txt;
   });
 }
 
@@ -395,7 +457,7 @@ function openPicker(selId, title){
         sel.value=op.value;
         syncPickLabels();
         closeSheet();
-        saveGpuDdr();
+        submitChange(selId, op.value);
       }else{
         closeSheet();
       }
@@ -414,12 +476,48 @@ $('sheet-bg').addEventListener('click',closeSheet);
 $('sheet-cancel').addEventListener('click',closeSheet);
 
 document.querySelectorAll('.seg button').forEach(function(b){ b.addEventListener('click',function(){ setProfile(b.dataset.p); }); });
-$('btn-apply').addEventListener('click',function(){ showOut('sh '+DIR+'/scripts/ctl.sh apply'); });
 $('btn-log').addEventListener('click',function(){ showOut('sh '+DIR+'/scripts/ctl.sh log 60'); });
-$('btn-diag').addEventListener('click',diag);
-$('btn-restore').addEventListener('click',function(e){ var el=e.currentTarget; arm(el,function(){ showOut('sh '+DIR+'/scripts/ctl.sh restore'); }); });
 
-(async function(){ await diag(); await refresh(); })();
+$('sw-gametempall').addEventListener('change', async function(){
+  const on = this.checked ? 1 : 0;
+  uiDirty = true;
+  let ok = true;
+  try{
+    const r = await exec('sh '+DIR+'/scripts/ctl.sh gametempall '+on);
+    if(r.errno!==0){ ok=false; toast(msgOf(r)||'操作失败',true); this.checked=!this.checked; }
+  }catch(e){ ok=false; toast('异常:'+e,true); this.checked=!this.checked; }
+  uiDirty = false;
+  await refresh();
+  if(ok) toast(on ? '已开启伪装全部温度节点' : '已关闭伪装全部温度节点');
+});
+
+$('sw-official').addEventListener('change', async function(){
+  const on = this.checked ? 1 : 0;
+  uiDirty = true;
+  let ok = true;
+  try{
+    const r = await exec('sh '+DIR+'/scripts/ctl.sh official '+on);
+    if(r.errno!==0){ ok=false; toast(msgOf(r)||'操作失败',true); this.checked=!this.checked; }
+  }catch(e){ ok=false; toast('异常:'+e,true); this.checked=!this.checked; }
+  uiDirty = false;
+  await refresh();
+  if(ok) toast(on ? '已恢复官方调度' : '已退出恢复官方');
+});
+
+$('sw-dailytemp').addEventListener('change', async function(){
+  const on = this.checked ? 1 : 0;
+  uiDirty = true;
+  let ok = true;
+  try{
+    const r = await exec('sh '+DIR+'/scripts/ctl.sh dailytemp '+on);
+    if(r.errno!==0){ ok=false; toast(msgOf(r)||'保存失败',true); this.checked=!this.checked; }
+  }catch(e){ ok=false; toast('异常:'+e,true); this.checked=!this.checked; }
+  uiDirty = false;
+  await refresh();
+  if(ok) toast(on ? '已开启日常温度伪装' : '已关闭日常温度伪装');
+});
+
+(async function(){ await refresh(); })();
 setInterval(function(){ if(!document.hidden) refresh(); },6000);
 </script>
 </body>

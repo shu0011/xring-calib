@@ -20,9 +20,14 @@ fi
 
 # (removed early exit)
 
+# 配置迁移/合并（更新模块后把新增键补进用户配置，不覆盖已有值）
+MODDIR=${MODDIR:-/data/adb/modules/xring-calib}
+. "$MODDIR/scripts/lib.sh" 2>/dev/null
+config_migrate
+
 # 按配置预选温控变体，让 NoMount 开机注入时就是对的
-CFG="$MODDIR/config.conf"
-[ -f "$CFG" ] || CFG="/data/adb/modules/xring-calib/config.conf"
+CFG="$CONFIG"
+[ -f "$CFG" ] || CFG="$MODDIR/config.conf"
 PROF=$(sed -n 's/^PROFILE=//p' "$CFG" 2>/dev/null | head -1)
 case "$PROF" in
   game) V=aggr ;;

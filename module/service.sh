@@ -94,8 +94,11 @@ start_listener() {
     kill "$lp" 2>/dev/null
   done
   log "启动事件监听"
+  _MAIN=$$
   (
     while :; do
+      # 主进程消失时跟着退出，避免孤儿监听继续重启 logcat（会与新版监听重复应用档位）
+      kill -0 "$_MAIN" 2>/dev/null || exit 0
       _ts=$(date +"%m-%d %H:%M:%S.000")
       logcat -b main -b events -s "$TAG":I screen_toggled:I wm_set_resumed_activity:I wm_set_keyguard_shown:I -T "$_ts" </dev/null 2>/dev/null | while IFS= read -r line; do
         [ -f "$DATA/stop" ] && exit 0
@@ -103,8 +106,25 @@ start_listener() {
           *"sendGameStatusBroadcastToAndroid, gameStatus: 1"*)
             load_config
             [ "${PROFILE}" = "off" ] && { log "已暂停（off），忽略进入游戏事件"; continue; }
-            echo game > "$DATA/scene" 2>/dev/null
             pkg=$(read_fg_pkg)
+            # 白名单校验：只认游戏空间里的应用（小窗应用不在名单，直接忽略）
+            if [ "${GAME_WHITELIST:-1}" = "1" ] && [ -n "$pkg" ]; then
+              if ! sh "$MODDIR/scripts/games.sh" has "$pkg"; then
+                sh "$MODDIR/scripts/games.sh" sync >/dev/null 2>&1
+                if ! sh "$MODDIR/scripts/games.sh" has "$pkg"; then
+                  log "非游戏空间应用，忽略: $pkg"
+                  continue
+                fi
+              fi
+              # 进游戏前快照全局设定，退出时还原（避免该游戏的记忆污染全局）
+              if [ "$(cat "$DATA/scene" 2>/dev/null)" != "game" ]; then
+                sh "$MODDIR/scripts/games.sh" snapshot >/dev/null 2>&1
+              fi
+              # 只有"游戏内改过设定"才产生记忆；这里仅套用已有记忆，不自动创建
+              sh "$MODDIR/scripts/games.sh" recall "$pkg" >/dev/null 2>&1
+              load_config
+            fi
+            echo game > "$DATA/scene" 2>/dev/null
             if [ -n "$pkg" ]; then
               echo "$pkg" > "$DATA/foreground" 2>/dev/null
             else
@@ -121,6 +141,8 @@ start_listener() {
             echo daily > "$DATA/scene" 2>/dev/null
             : > "$DATA/foreground" 2>/dev/null
             log "事件: 退出游戏"
+            sh "$MODDIR/scripts/games.sh" restore >/dev/null 2>&1
+            load_config
             settle
             ;;
           *"screen_toggled: 0"*)
@@ -153,6 +175,8 @@ start_listener() {
 rm -f "$DATA/stop" "$DATA/screen_off.active" 2>/dev/null
 backup_migrate
 start_listener
+# 后台同步游戏空间名单（约 1.2 秒，不阻塞开机流程）
+( sh "$MODDIR/scripts/games.sh" sync >/dev/null 2>&1 ) &
 settle
 
 # 开机后期部分厂商服务会重写 cpuset/boost，延时再压一次，确保配置落地

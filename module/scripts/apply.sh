@@ -66,7 +66,7 @@ echo "$FINAL_P4" > "$DATA/p4_cap_written" 2>/dev/null
 
 # --- 2) X925 core_ctl：控制最多几核上线 ---
 # core_ctl 的 max_cpus 必须在 enable=1 时才有意义
-cur_en=$(cat $CPU8_CTL/enable 2>/dev/null)
+cur_en=$(read _rq < $CPU8_CTL/enable 2>/dev/null; echo $_rq)
 if [ "$cur_en" != "1" ]; then
   write_node "$CPU8_CTL/enable" "1"
 fi
@@ -76,14 +76,14 @@ x925_sync_online "$WANT_X925"
 # 若 max_cpus=0，把已在线的 8/9 下线（内核会自己处理，这里兜底）
 if [ "$WANT_X925" = "0" ]; then
   for c in 9 8; do
-    [ "$(cat /sys/devices/system/cpu/cpu$c/online 2>/dev/null)" = "1" ] && \
+    [ "$(read _rq < /sys/devices/system/cpu/cpu$c/online 2>/dev/null; echo $_rq)" = "1" ] && \
       write_node "/sys/devices/system/cpu/cpu$c/online" "0"
   done
 fi
 
 # --- 2b) cpuset + uclamp 任务分区（后台压小核，前台不上 X925）---
 sh "$MODDIR/scripts/affinity.sh" apply "$TARGET" >/dev/null 2>&1
-log "任务分区 -> $(cat /dev/cpuset/background/cpus 2>/dev/null) / $(cat /dev/cpuset/foreground/cpus 2>/dev/null)"
+log "任务分区 -> $(read _rq < /dev/cpuset/background/cpus 2>/dev/null; echo $_rq) / $(read _rq < /dev/cpuset/foreground/cpus 2>/dev/null; echo $_rq)"
 
 # --- 2c) xres boost（P4 集群抬频下限；0=保持官方）---
 sh "$MODDIR/scripts/boost.sh" apply "$TARGET" >/dev/null 2>&1
@@ -104,13 +104,13 @@ if [ "$TARGET" = "game" ]; then
   [ -n "$GPL" ] && [ "$GPL" != "0" ] && {
     write_node /sys/devices/virtual/xr_thermal/bcl/gpu_prof_limit "$GPL"
     sleep 0.2
-    got=$(cat /sys/devices/virtual/xr_thermal/bcl/gpu_prof_limit 2>/dev/null)
+    got=$(read _rq < /sys/devices/virtual/xr_thermal/bcl/gpu_prof_limit 2>/dev/null; echo $_rq)
     log "GPU 性能上限: 请求 ${GPL}MHz 实际 ${got}MHz"
     [ "$got" != "$GPL" ] && echo "GPU 上限被系统改回 ${got}MHz"
   }
   if [ -e /sys/class/thermal/thermal_message/devfreq_gpu_limit ]; then
     write_node /sys/class/thermal/thermal_message/devfreq_gpu_limit "$GDL"
-    got2=$(cat /sys/class/thermal/thermal_message/devfreq_gpu_limit 2>/dev/null)
+    got2=$(read _rq < /sys/class/thermal/thermal_message/devfreq_gpu_limit 2>/dev/null; echo $_rq)
     log "GPU 温控档位: $got2"
   fi
 else
@@ -170,8 +170,22 @@ lock_ddr "${WANT_DDR:-0}"
 # --- 7) 温控策略：日常=保守，游戏=激进 ---
 if [ "$TARGET" = "game" ]; then TM=aggr; else TM=safe; fi
 # --- 7b) 温度伪装：仅游戏档，按配置幅度 ---
-sh "$MODDIR/scripts/temp_fake.sh" "$([ "$TARGET" = "game" ] && echo start || echo stop)" "${TEMP_FAKE_OFFSET:-0}" "${TEMP_FAKE_MODE:-freeze}" >/dev/null 2>&1
-log "温度伪装 -> $([ "$TARGET" = "game" ] && echo "-${TEMP_FAKE_OFFSET:-0}℃" || echo 关闭)"
+if [ "$TARGET" = "game" ]; then
+  if [ "${GAME_TEMP_FAKE_ALL:-0}" = "1" ]; then
+    TEMP_FAKE_ALL_NODES=1 sh "$MODDIR/scripts/temp_fake.sh" start "${TEMP_FAKE_OFFSET:-0}" "${TEMP_FAKE_MODE:-freeze}" >/dev/null 2>&1
+    log "温度伪装 -> -${TEMP_FAKE_OFFSET:-0}℃（全部可伪装节点）"
+  else
+    sh "$MODDIR/scripts/temp_fake.sh" start "${TEMP_FAKE_OFFSET:-0}" "${TEMP_FAKE_MODE:-freeze}" >/dev/null 2>&1
+    log "温度伪装 -> -${TEMP_FAKE_OFFSET:-0}℃（板温+GPU最高温区）"
+  fi
+elif [ "${DAILY_TEMP_FAKE:-0}" = "1" ]; then
+  # 日常档 + 已开启日常温度伪装：所有可伪装节点锁定为固定温度
+  TEMP_FAKE_ALL_NODES=1 sh "$MODDIR/scripts/temp_fake.sh" start 0 fixed >/dev/null 2>&1
+  log "温度伪装 -> 日常全节点固定 $(( ${TEMP_FAKE_FIXED_TEMP:-25000} / 1000 ))℃"
+else
+  sh "$MODDIR/scripts/temp_fake.sh" stop >/dev/null 2>&1
+  log "温度伪装 -> 关闭"
+fi
 
 ovmsg=$(sh "$MODDIR/scripts/overlay.sh" apply "$TM" 2>&1)
 log "温控覆盖 -> $TM（$ovmsg）"

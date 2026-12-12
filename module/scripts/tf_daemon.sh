@@ -14,7 +14,7 @@ cpu_peak() {
   for _z in /sys/class/thermal/thermal_zone*; do
     _t=$(cat "$_z/type" 2>/dev/null)
     case "$_t" in cpu-*|cpu_*) ;; *) continue ;; esac
-    _b="$TD/rt/$(basename $_z)"
+    _b="$TD/rt/${_z##*/}"
     if [ -r "$_b" ]; then
       read _v < "$_b" 2>/dev/null
     else
@@ -29,15 +29,20 @@ cpu_peak() {
 while [ ! -f "$TD/stop" ] && [ -f "$TD/offset" ]; do
   peak=$(cpu_peak)
   case "$peak" in ''|0|*[!0-9-]*) peak=0 ;; esac
-  if [ "$peak" -gt 0 ] 2>/dev/null; then
-    v=$(( peak - OFF * 1000 ))
+  # 每个节点用「自己的真实值（bind 副本）- 幅度」，
+  # 全节点模式下各节点的真实温度不同，不能统一用 CPU 峰值。
+  while IFS='|' read -r node bind fake; do
+    [ -n "$fake" ] || continue
+    r=""
+    [ -n "$bind" ] && [ -r "$bind" ] && read r < "$bind" 2>/dev/null
+    [ -n "$r" ] || read r < "$node" 2>/dev/null
+    case "$r" in ''|*[!0-9-]*) continue ;; esac
+    sc=1000
+    case "$node" in */power_supply/battery/temp) sc=10 ;; esac
+    v=$(( r - OFF * sc ))
     [ "$v" -lt 0 ] && v=0
-    # 写入 map 里所有假文件（当前只有 board_sensor_temp 一个）
-    while IFS='|' read -r node bind fake; do
-      [ -n "$fake" ] || continue
-      printf '%s' "$v" > "$fake" 2>/dev/null
-    done < "$MAP"
-  fi
+    printf '%s' "$v" > "$fake" 2>/dev/null
+  done < "$MAP"
   date +%s > "$TD/heartbeat" 2>/dev/null
   sleep 3
 done

@@ -7,6 +7,9 @@ DATA=/data/adb/xring-calib
 BACKUP="$DATA/backup"
 LOG="$DATA/calib.log"
 LOCKD="$DATA/.lock"
+# 用户配置放在数据目录：更新模块（替换 /data/adb/modules/...）不会覆盖
+CONFIG="$DATA/config.conf"
+CFG_DEFAULT="$MODDIR/config.conf"
 
 CPUFREQ=/sys/devices/system/cpu/cpufreq
 CPU8_CTL=/sys/devices/system/cpu/cpu8/core_ctl
@@ -18,7 +21,15 @@ XRES4=$CPUFREQ/policy4/xres
 
 mkdir -p "$DATA" "$BACKUP" 2>/dev/null
 
-log() { echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null; }
+log() {
+  # date 是外部命令（约 40ms）。用内建 $SECONDS 判断“秒数变了才取时间”：
+  # 同一秒内复用（省调用），跨秒立即刷新 —— 精度 1 秒，且不会出现时间倒序。
+  if [ -z "${SECONDS:-}" ] || [ "${_LOG_SEC:-x}" != "$SECONDS" ]; then
+    _LOGTS=$(date '+%F %T')
+    _LOG_SEC=${SECONDS:-}
+  fi
+  echo "$_LOGTS $*" >> "$LOG" 2>/dev/null
+}
 
 log_rotate() {
   [ -f "$LOG" ] || return 0
@@ -80,8 +91,15 @@ x925_sync_online() {
 # ---- 亮锁屏判据 ----
 # thermal_message/screen_state 在本机不可靠（实测解锁时报 0 -> 会误判锁屏）。
 # 一律以锁屏状态为准；解锁由 logcat 事件触发恢复，不依赖熄屏。
+# dumpsys 单次约 190ms：同一次 status 里会被问两遍（screen / locked），缓存到进程内
+screen_dumpsys() {
+  if [ -n "$_SCREEN_V" ]; then echo "$_SCREEN_V"; return 0; fi
+  if dumpsys window policy 2>/dev/null | grep -q "showing=true"; then _SCREEN_V=1; else _SCREEN_V=0; fi
+  echo "$_SCREEN_V"
+}
+
 screen_is_locked() {
-  dumpsys window policy 2>/dev/null | grep -q "showing=true"
+  [ "$(screen_dumpsys)" = "1" ]
 }
 
 # 只以锁屏为准：锁屏=未使用（低功耗档），解锁由事件触发恢复
@@ -160,9 +178,11 @@ bak_get() {
 write_node() {
   p=$1; v=$2
   [ -e "$p" ] || { log "跳过(不存在) $p"; return 1; }
-  cur=$(cat "$p" 2>/dev/null)
+  cur=""
+  read cur < "$p" 2>/dev/null
   [ "$cur" = "$v" ] && { return 0; }
-  chmod 0664 "$p" 2>/dev/null
+  # chmod 是外部命令（约 30ms/次）；节点通常已可写，先测再改
+  [ -w "$p" ] || chmod 0664 "$p" 2>/dev/null
   if echo "$v" > "$p" 2>/dev/null; then
     log "写 $p: $cur -> $v"
     return 0
@@ -202,8 +222,19 @@ cap_target() {
 
 # ---- GPU 热点温区（按 type 查找，别写死 zone 号）----
 tz_by_type() {
+  # 温区编号在运行时是固定的：首次扫描后缓存路径，后续直接命中（带类型校验）。
+  # 内建 read：40 个温区用 cat 近 1 秒，read 约 0.12 秒；缓存后约 5ms。
+  _cf="/tmp/.xring_tz_$(echo "$1" | tr -c 'a-z0-9' '_')"
+  if [ -f "$_cf" ]; then
+    read _p < "$_cf" 2>/dev/null
+    if [ -n "$_p" ] && [ -e "$_p/type" ]; then
+      read _t < "$_p/type" 2>/dev/null
+      [ "$_t" = "$1" ] && { echo "$_p"; return 0; }
+    fi
+  fi
   for z in /sys/class/thermal/thermal_zone*; do
-    [ "$(cat "$z/type" 2>/dev/null)" = "$1" ] && { echo "$z"; return 0; }
+    read t < "$z/type" 2>/dev/null
+    [ "$t" = "$1" ] && { echo "$z" > "$_cf" 2>/dev/null; echo "$z"; return 0; }
   done
   return 1
 }
@@ -259,8 +290,35 @@ backup_migrate() {
 }
 
 # ---- 读配置 ----
+# 首次安装：把默认配置复制到数据目录
+# 模块更新（默认配置比用户配置新）：只补充"用户配置里没有的键"，绝不覆盖已有值
+config_migrate() {
+  if [ ! -f "$CONFIG" ]; then
+    cp -f "$CFG_DEFAULT" "$CONFIG" 2>/dev/null
+    chmod 0600 "$CONFIG" 2>/dev/null
+    return 0
+  fi
+  [ -f "$CFG_DEFAULT" ] || return 0
+  [ "$CFG_DEFAULT" -nt "$CONFIG" ] || return 0
+  _mg="$DATA/.cfgmerge.$$"
+  awk -F'=' '
+    NR==FNR { if ($0 ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { have[$1]=1 } ; next }
+    $0 ~ /^[A-Za-z_][A-Za-z0-9_]*=/ { if (!($1 in have)) print }
+  ' "$CONFIG" "$CFG_DEFAULT" > "$_mg" 2>/dev/null
+  if [ -s "$_mg" ]; then
+    cat "$_mg" >> "$CONFIG"
+    log "配置已合并新键：$(cut -d= -f1 "$_mg" | tr '\n' ' ')"
+  fi
+  rm -f "$_mg" 2>/dev/null
+  touch "$CONFIG" 2>/dev/null   # 避免每次启动重复合并
+}
+
 load_config() {
-  . "$MODDIR/config.conf" 2>/dev/null
+  if [ -f "$CONFIG" ]; then
+    . "$CONFIG" 2>/dev/null
+  else
+    . "$CFG_DEFAULT" 2>/dev/null
+  fi
   PROFILE=${PROFILE:-auto}
 }
 

@@ -52,7 +52,7 @@ drop_ok() {
 case "${1:-apply}" in
   apply)
     MODE=$2
-    [ -n "$MODE" ] || MODE=$(sed -n 's/^THERMAL_MODE=//p' "$MODDIR/config.conf" 2>/dev/null | head -1)
+    [ -n "$MODE" ] || MODE=$(sed -n 's/^THERMAL_MODE=//p' "$CONFIG" 2>/dev/null | head -1)
     case "$MODE" in safe|aggr|off) ;; *) MODE=off ;; esac
 
     if [ "$MODE" = "off" ]; then
@@ -114,6 +114,13 @@ case "${1:-apply}" in
     log "overlay 已清除"
     echo "已清除温控覆盖"
     ;;
+  brief)
+    # 轻量查询：只查规则是否生效（status 页高频调用，避免 4 次 nm 交互）
+    if [ -z "$NM" ]; then echo "rule=absent"; exit 0; fi
+    r=$("$NM" rule list 2>/dev/null | grep -F "$VXML" | head -1)
+    [ -n "$r" ] && echo "rule=on" || echo "rule=off"
+    ;;
+
   status)
     if [ -z "$NM" ]; then echo "nm=absent"; exit 0; fi
     echo "nm=$NM"
